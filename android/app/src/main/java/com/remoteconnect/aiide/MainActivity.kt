@@ -274,8 +274,8 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                     onStartVoice = triggerVoiceInput,
                     onStopVoice = { voice.stopListening() },
                     onSpeakText = { voice.speak(it) },
-                    onCreateConversation = { title, prompt, model, inputMode ->
-                        vm.createConversation(title, prompt, model, inputMode) { summary ->
+                    onCreateConversation = { title, prompt, model, inputMode, projectId ->
+                        vm.createConversation(title, prompt, model, inputMode, projectId) { summary ->
                             if (autoSpeak) voice.speak(summary)
                         }
                     },

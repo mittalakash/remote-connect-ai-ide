@@ -55,3 +55,27 @@ def test_detect_running_tools_filters_by_current_user(monkeypatch) -> None:
 
     assert detect_running_tools(current_user="krishma") == ["antigravity"]
     assert detect_running_tools(current_user="akash") == ["cursor", "vscode"]
+
+
+def test_antigravity_live_pagination(monkeypatch) -> None:
+    provider = AntigravityProvider(mode="live")
+    provider.ls_address = "localhost:12345"
+    provider.csrf_token = "tok"
+
+    pages = [
+        {"conversations": [{"id": "c1", "state": {"runState": "RUN_STATE_IDLE"}}], "nextPageToken": "p2"},
+        {"conversations": [{"id": "c2", "state": {"runState": "RUN_STATE_RUNNING"}}], "nextPageToken": ""},
+    ]
+    calls = []
+
+    async def fake_call(method: str, payload: dict) -> dict:
+        calls.append((method, dict(payload)))
+        return pages[len(calls) - 1]
+
+    monkeypatch.setattr(provider, "_call_live", fake_call)
+
+    res = asyncio.run(provider.handle_rpc("ListConversations", {"pageSize": 100, "fetchAll": True}))
+    assert [c["id"] for c in res["conversations"]] == ["c1", "c2"]
+    assert res["mode"] == "live"
+    assert len(calls) == 2
+    assert calls[1][1]["pageToken"] == "p2"

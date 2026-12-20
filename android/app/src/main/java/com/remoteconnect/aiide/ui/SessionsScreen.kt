@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -64,13 +65,26 @@ fun SessionsScreen(
     onStartVoice: () -> Unit,
     onStopVoice: () -> Unit,
     onSpeakText: (String) -> Unit,
-    onCreateConversation: (title: String, prompt: String, model: String, inputMode: String) -> Unit,
+    onCreateConversation: (title: String, prompt: String, model: String, inputMode: String, projectId: String) -> Unit,
     onToggleFlag: (ConversationEntity, String, Boolean) -> Unit,
     onDeleteConversation: (ConversationEntity) -> Unit,
 ) {
     var prompt by remember { mutableStateOf("") }
     var lastInputMode by remember { mutableStateOf("text") }
     var selectedModel by remember { mutableStateOf("flash") }
+    var selectedProject by remember(device.id) { mutableStateOf("") }
+
+    val projectGroups = remember(conversations) {
+        conversations
+            .groupBy { it.projectId }
+            .entries
+            .filter { it.key.isNotBlank() }
+            .sortedByDescending { it.value.size }
+    }
+    val visibleConversations = remember(conversations, selectedProject) {
+        if (selectedProject.isBlank()) conversations
+        else conversations.filter { it.projectId == selectedProject }
+    }
 
     if (voiceDraft.isNotBlank()) {
         prompt = voiceDraft
@@ -109,6 +123,34 @@ fun SessionsScreen(
             }
         }
 
+        // Project filter bar (grouped by metadata.projectId)
+        if (projectGroups.isNotEmpty()) {
+            Surface(color = Color.White) {
+                LazyRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item {
+                        FilterChip(
+                            selected = selectedProject.isBlank(),
+                            onClick = { selectedProject = "" },
+                            label = { Text("All (${conversations.size})") },
+                        )
+                    }
+                    items(projectGroups, key = { it.key }) { (projId, groupItems) ->
+                        val shortLabel = "Project ${projId.take(6)}"
+                        FilterChip(
+                            selected = selectedProject == projId,
+                            onClick = { selectedProject = if (selectedProject == projId) "" else projId },
+                            label = { Text("$shortLabel (${groupItems.size})") },
+                        )
+                    }
+                }
+            }
+        }
+
         // Conversation list
         LazyColumn(
             modifier = Modifier
@@ -118,7 +160,7 @@ fun SessionsScreen(
         ) {
             item { Spacer(Modifier.height(6.dp)) }
 
-            if (conversations.isEmpty()) {
+            if (visibleConversations.isEmpty()) {
                 item {
                     Card(
                         modifier = Modifier.fillMaxWidth(),
@@ -139,7 +181,7 @@ fun SessionsScreen(
                     }
                 }
             } else {
-                items(conversations, key = { it.id }) { item ->
+                items(visibleConversations, key = { it.id }) { item ->
                     ConversationCard(
                         item = item,
                         onSpeak = {
@@ -215,7 +257,7 @@ fun SessionsScreen(
                         onClick = {
                             val text = prompt.trim()
                             prompt = ""
-                            onCreateConversation("", text, selectedModel, lastInputMode)
+                            onCreateConversation("", text, selectedModel, lastInputMode, selectedProject)
                             lastInputMode = "text"
                         },
                         colors = IconButtonDefaults.iconButtonColors(
@@ -282,6 +324,17 @@ private fun ConversationCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = StatusGray,
                 )
+            }
+
+            if (item.projectId.isNotBlank()) {
+                Surface(color = StatusGrayBg, shape = RoundedCornerShape(6.dp)) {
+                    Text(
+                        text = "Project ${item.projectId.take(6)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = StatusGray,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                    )
+                }
             }
 
             Row(

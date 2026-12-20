@@ -204,8 +204,9 @@ class RelayApiClient {
 
     suspend fun listConversations(baseUrl: String, deviceId: String, includeArchived: Boolean): List<ConversationEntity> {
         val payload = JsonObject().apply {
-            addProperty("pageSize", 50)
+            addProperty("pageSize", 100)
             addProperty("includeArchived", includeArchived)
+            addProperty("fetchAll", true)
         }
         val data = callRpc(baseUrl, deviceId, "antigravity", "ListConversations", payload)
         val arr = data.getAsJsonArray("conversations") ?: JsonArray()
@@ -306,14 +307,17 @@ class RelayApiClient {
 
     fun parseConversation(deviceId: String, obj: JsonObject): ConversationEntity? {
         val id = obj.get("id")?.asString ?: return null
+        val meta = obj.getAsJsonObject("metadata") ?: JsonObject()
         val ann = obj.getAsJsonObject("annotations") ?: JsonObject()
         val state = obj.getAsJsonObject("state") ?: JsonObject()
         val summary = state.get("summary")?.asString.orEmpty()
         val title = ann.get("title")?.asString?.takeIf { it.isNotBlank() }
             ?: summary.take(48).ifBlank { "Conversation" }
+        val projectId = meta.get("projectId")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
         return ConversationEntity(
             id = id,
             deviceId = deviceId,
+            projectId = projectId,
             title = title,
             summary = summary,
             runState = state.get("runState")?.asString ?: "RUN_STATE_IDLE",

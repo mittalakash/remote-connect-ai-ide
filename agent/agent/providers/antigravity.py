@@ -80,7 +80,10 @@ class AntigravityProvider(AgentProvider):
 
     async def get_counts(self) -> tuple[int, int]:
         try:
-            data = await self.handle_rpc("ListConversations", {"pageSize": 100, "includeArchived": False})
+            data = await self.handle_rpc(
+                "ListConversations",
+                {"pageSize": 100, "includeArchived": False, "fetchAll": True},
+            )
             convs = data.get("conversations") or []
             active = sum(
                 1 for c in convs if (c.get("state") or {}).get("runState") == "RUN_STATE_RUNNING"
@@ -95,8 +98,32 @@ class AntigravityProvider(AgentProvider):
                 raise RuntimeError(
                     "Live mode requires ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN environment variables."
                 )
+            if method == "ListConversations" and payload.get("fetchAll"):
+                return await self._list_all_live(payload)
             return await self._call_live(method, payload)
         return self._handle_mock(method, payload)
+
+    async def _list_all_live(self, payload: dict[str, Any]) -> dict[str, Any]:
+        base_payload = {k: v for k, v in payload.items() if k not in ("fetchAll", "pageToken")}
+        base_payload["pageSize"] = min(100, max(1, int(base_payload.get("pageSize") or 100)))
+        all_items: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        page_token: str | None = None
+        for _ in range(5):  # cap at 500 conversations to stay fast and bandwidth-friendly
+            req_body = dict(base_payload)
+            if page_token:
+                req_body["pageToken"] = page_token
+            resp = await self._call_live("ListConversations", req_body)
+            for item in resp.get("conversations") or []:
+                cid = str(item.get("id") or "")
+                if cid and cid not in seen_ids:
+                    seen_ids.add(cid)
+                    all_items.append(item)
+            next_token = str(resp.get("nextPageToken") or "").strip()
+            if not next_token:
+                break
+            page_token = next_token
+        return {"conversations": all_items, "nextPageToken": "", "mode": "live"}
 
     async def _call_live(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
         url = f"http://{self.ls_address}/product.v1.ConversationService/{method}"

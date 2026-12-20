@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [AccountEntity::class, DeviceEntity::class, ConversationEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class RemoteConnectDb : RoomDatabase() {

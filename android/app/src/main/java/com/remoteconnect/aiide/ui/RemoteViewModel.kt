@@ -268,6 +268,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         prompt: String,
         model: String,
         inputMode: String,
+        projectId: String = "",
         onCreatedSummary: (String) -> Unit = {},
     ) {
         val device = _selectedDevice.value ?: return
@@ -277,6 +278,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
                 val payload = JsonObject().apply {
                     if (title.isNotBlank()) addProperty("title", title.trim())
                     addProperty("model", model)
+                    if (projectId.isNotBlank()) addProperty("projectId", projectId)
                     if (prompt.isNotBlank()) {
                         add("prompt", JsonArray().apply {
                             add(JsonObject().apply { addProperty("text", prompt.trim()) })

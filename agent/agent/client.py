@@ -16,7 +16,7 @@ from .providers.antigravity import AntigravityProvider
 from .providers.base import AgentProvider
 from .providers.stubs import StubProvider
 
-AGENT_VERSION = "1.0.1"
+AGENT_VERSION = "1.0.2"
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / ".agent_config.json"
 
 

@@ -31,4 +31,8 @@ class AppPrefs(context: Context) {
     var onlyRunningFilter: Boolean
         get() = prefs.getBoolean("only_running", false)
         set(value) { prefs.edit().putBoolean("only_running", value).apply() }
+
+    var keepScreenAwake: Boolean
+        get() = prefs.getBoolean("keep_screen_awake", false)
+        set(value) { prefs.edit().putBoolean("keep_screen_awake", value).apply() }
 }

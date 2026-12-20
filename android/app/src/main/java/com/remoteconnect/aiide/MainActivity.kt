@@ -5,6 +5,7 @@ import android.accounts.AccountManager
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -39,6 +40,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,7 +99,19 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
     val wsConnected by vm.wsConnected.collectAsState()
     val onlyRunning by vm.onlyRunning.collectAsState()
     val autoSpeak by vm.autoSpeak.collectAsState()
+    val keepScreenAwake by vm.keepScreenAwake.collectAsState()
     val includeArchived by vm.includeArchived.collectAsState()
+
+    val activity = context as? Activity
+    LaunchedEffect(keepScreenAwake) {
+        activity?.window?.let { win ->
+            if (keepScreenAwake) {
+                win.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                win.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
+        }
+    }
     val pairingCode by vm.pairingCode.collectAsState()
     val statusBanner by vm.statusBanner.collectAsState()
     val isBusy by vm.isBusy.collectAsState()
@@ -343,8 +357,10 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                     else -> SettingsScreen(
                         wsConnected = wsConnected,
                         autoSpeak = autoSpeak,
+                        keepScreenAwake = keepScreenAwake,
                         onReconnect = { vm.reconnect() },
                         onToggleAutoSpeak = { vm.setAutoSpeak(it) },
+                        onToggleKeepScreenAwake = { vm.setKeepScreenAwake(it) },
                     )
                 }
             }

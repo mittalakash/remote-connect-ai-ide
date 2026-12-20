@@ -136,8 +136,10 @@ fun HistoryScreen(
 fun SettingsScreen(
     wsConnected: Boolean,
     autoSpeak: Boolean,
+    keepScreenAwake: Boolean,
     onReconnect: () -> Unit,
     onToggleAutoSpeak: (Boolean) -> Unit,
+    onToggleKeepScreenAwake: (Boolean) -> Unit,
 ) {
     Column(
         modifier = Modifier
@@ -191,6 +193,31 @@ fun SettingsScreen(
                     )
                 }
                 Switch(checked = autoSpeak, onCheckedChange = onToggleAutoSpeak)
+            }
+        }
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(containerColor = Color.White),
+            border = BorderStroke(1.dp, CardBorder),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Keep screen awake", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Prevent the display from turning off and keep the phone awake while this app is open.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusGray,
+                    )
+                }
+                Switch(checked = keepScreenAwake, onCheckedChange = onToggleKeepScreenAwake)
             }
         }
     }

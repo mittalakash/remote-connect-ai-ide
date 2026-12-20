@@ -46,6 +46,9 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     private val _autoSpeak = MutableStateFlow(prefs.autoSpeakReplies)
     val autoSpeak: StateFlow<Boolean> = _autoSpeak.asStateFlow()
 
+    private val _keepScreenAwake = MutableStateFlow(prefs.keepScreenAwake)
+    val keepScreenAwake: StateFlow<Boolean> = _keepScreenAwake.asStateFlow()
+
     private val _wsConnected = MutableStateFlow(false)
     val wsConnected: StateFlow<Boolean> = _wsConnected.asStateFlow()
 
@@ -153,6 +156,11 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
     fun setAutoSpeak(enabled: Boolean) {
         prefs.autoSpeakReplies = enabled
         _autoSpeak.value = enabled
+    }
+
+    fun setKeepScreenAwake(enabled: Boolean) {
+        prefs.keepScreenAwake = enabled
+        _keepScreenAwake.value = enabled
     }
 
     fun setIncludeArchived(enabled: Boolean) {

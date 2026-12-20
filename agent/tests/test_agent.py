@@ -38,3 +38,20 @@ def test_antigravity_mock_provider_crud() -> None:
         assert len(listed_after["conversations"]) == initial_count
 
     asyncio.run(scenario())
+
+
+def test_detect_running_tools_filters_by_current_user(monkeypatch) -> None:
+    from types import SimpleNamespace
+    import psutil
+    from agent.process_check import detect_running_tools
+
+    fake_procs = [
+        SimpleNamespace(info={"name": "Antigravity.exe", "username": r"WORKGROUP\Krishma"}),
+        SimpleNamespace(info={"name": "Cursor.exe", "username": r"WORKGROUP\Akash"}),
+        SimpleNamespace(info={"name": "Code.exe", "username": r"WORKGROUP\Akash"}),
+        SimpleNamespace(info={"name": "claude.exe", "username": None}),
+    ]
+    monkeypatch.setattr(psutil, "process_iter", lambda attrs: fake_procs)
+
+    assert detect_running_tools(current_user="krishma") == ["antigravity"]
+    assert detect_running_tools(current_user="akash") == ["cursor", "vscode"]

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import getpass
 import os
 import platform
 import socket
@@ -77,7 +78,8 @@ def _show_error(message: str) -> None:
 
 def main() -> None:
     config_path = _default_user_config_path()
-    default_name = socket.gethostname()
+    username = getpass.getuser()
+    default_name = f"{socket.gethostname()}-{username}"
 
     if not config_path.exists():
         result = _prompt_pairing_gui(default_name) if sys.stdin is None or not sys.stdin.isatty() else _prompt_pairing_console(default_name)

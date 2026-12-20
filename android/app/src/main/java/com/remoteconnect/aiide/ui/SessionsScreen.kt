@@ -3,6 +3,7 @@ package com.remoteconnect.aiide.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,18 +20,23 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Unarchive
-import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -39,6 +45,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,11 +58,34 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.remoteconnect.aiide.data.local.ConversationEntity
 import com.remoteconnect.aiide.data.local.DeviceEntity
+import com.remoteconnect.aiide.data.remote.ProjectInfo
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+
+enum class GroupByMode(val label: String) {
+    NONE("None"),
+    PROJECT("Project"),
+    STATUS("Status"),
+    DATE("Date"),
+}
+
+private fun dateBucket(iso: String): String = runCatching {
+    val d = Instant.parse(iso).atZone(ZoneId.systemDefault()).toLocalDate()
+    val today = LocalDate.now()
+    when {
+        d == today -> "Today"
+        d == today.minusDays(1) -> "Yesterday"
+        d.isAfter(today.minusDays(7)) -> "This week"
+        else -> "Older"
+    }
+}.getOrDefault("Older")
 
 @Composable
 fun SessionsScreen(
     device: DeviceEntity,
     conversations: List<ConversationEntity>,
+    projects: List<ProjectInfo>,
     includeArchived: Boolean,
     isListening: Boolean,
     voiceDraft: String,
@@ -68,6 +98,7 @@ fun SessionsScreen(
     onSpeakText: (String) -> Unit,
     onOpenConversation: (ConversationEntity) -> Unit,
     onCreateConversation: (title: String, prompt: String, model: String, inputMode: String, projectId: String) -> Unit,
+    onCreateNewProject: (name: String, parentDir: String, initialPrompt: String) -> Unit,
     onToggleFlag: (ConversationEntity, String, Boolean) -> Unit,
     onDeleteConversation: (ConversationEntity) -> Unit,
 ) {
@@ -75,6 +106,9 @@ fun SessionsScreen(
     var lastInputMode by remember { mutableStateOf("text") }
     var selectedModel by remember { mutableStateOf("flash") }
     var selectedProject by remember(device.id) { mutableStateOf("") }
+    var groupBy by remember { mutableStateOf(GroupByMode.PROJECT) }
+    var showGroupMenu by remember { mutableStateOf(false) }
+    var showNewProjectDialog by remember { mutableStateOf(false) }
 
     val projectGroups = remember(conversations) {
         conversations
@@ -86,6 +120,39 @@ fun SessionsScreen(
     val visibleConversations = remember(conversations, selectedProject) {
         if (selectedProject.isBlank()) conversations
         else conversations.filter { it.projectId == selectedProject }
+    }
+
+    val groupedSections: List<Pair<String, List<ConversationEntity>>> = remember(visibleConversations, groupBy) {
+        when (groupBy) {
+            GroupByMode.NONE -> listOf("" to visibleConversations)
+            GroupByMode.PROJECT -> visibleConversations
+                .groupBy { it.projectName.ifBlank { if (it.projectId.isNotBlank()) "Project ${it.projectId.take(6)}" else "General" } }
+                .entries
+                .sortedByDescending { it.value.size }
+                .map { it.key to it.value }
+            GroupByMode.STATUS -> {
+                val order = listOf("Running", "Cancelling", "Idle")
+                visibleConversations
+                    .groupBy {
+                        when (it.runState) {
+                            "RUN_STATE_RUNNING" -> "Running"
+                            "RUN_STATE_CANCELLING" -> "Cancelling"
+                            else -> "Idle"
+                        }
+                    }
+                    .entries
+                    .sortedBy { order.indexOf(it.key).let { idx -> if (idx == -1) 99 else idx } }
+                    .map { it.key to it.value }
+            }
+            GroupByMode.DATE -> {
+                val order = listOf("Today", "Yesterday", "This week", "Older")
+                visibleConversations
+                    .groupBy { dateBucket(it.updateTime) }
+                    .entries
+                    .sortedBy { order.indexOf(it.key).let { idx -> if (idx == -1) 99 else idx } }
+                    .map { it.key to it.value }
+            }
+        }
     }
 
     if (voiceDraft.isNotBlank()) {
@@ -100,7 +167,7 @@ fun SessionsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                    .padding(horizontal = 6.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
@@ -109,59 +176,93 @@ fun SessionsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(device.displayName, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text(
-                        text = if (device.online) "Online • Antigravity ${if (device.antigravityRunning) "running" else "idle"}" else "Offline (cached)",
+                        text = if (device.online) "Online • Group: ${groupBy.label}" else "Offline (cached)",
                         style = MaterialTheme.typography.bodySmall,
                         color = if (device.online && device.antigravityRunning) StatusGreen else StatusGray,
                     )
                 }
-                FilterChip(
-                    selected = includeArchived,
-                    onClick = { onToggleArchived(!includeArchived) },
-                    label = { Text("Archived") },
-                )
+                IconButton(onClick = { showNewProjectDialog = true }) {
+                    Icon(Icons.Default.CreateNewFolder, contentDescription = "New project", tint = BrandBlue)
+                }
+                Box {
+                    IconButton(onClick = { showGroupMenu = true }) {
+                        Icon(Icons.Default.Sort, contentDescription = "Group by", tint = StatusGray)
+                    }
+                    DropdownMenu(
+                        expanded = showGroupMenu,
+                        onDismissRequest = { showGroupMenu = false },
+                    ) {
+                        Text(
+                            text = "Group by",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = StatusGray,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        )
+                        GroupByMode.entries.forEach { mode ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = mode.label,
+                                        fontWeight = if (mode == groupBy) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (mode == groupBy) BrandBlue else Color(0xFF202124),
+                                    )
+                                },
+                                onClick = {
+                                    groupBy = mode
+                                    showGroupMenu = false
+                                },
+                            )
+                        }
+                    }
+                }
                 IconButton(onClick = onRefresh) {
-                    Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = StatusGray)
                 }
             }
         }
 
-        // Project filter bar (grouped by metadata.projectId)
-        if (projectGroups.isNotEmpty()) {
-            Surface(color = Color.White) {
-                LazyRow(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    item {
-                        FilterChip(
-                            selected = selectedProject.isBlank(),
-                            onClick = { selectedProject = "" },
-                            label = { Text("All (${conversations.size})") },
-                        )
-                    }
-                    items(projectGroups, key = { it.key }) { (projId, groupItems) ->
-                        val displayName = groupItems.firstNotNullOfOrNull { it.projectName.takeIf { n -> n.isNotBlank() } }
-                            ?: "Project ${projId.take(6)}"
-                        FilterChip(
-                            selected = selectedProject == projId,
-                            onClick = { selectedProject = if (selectedProject == projId) "" else projId },
-                            label = { Text("$displayName (${groupItems.size})") },
-                        )
-                    }
+        // Filter bar: All + Projects + Archived + Add project
+        Surface(color = Color.White) {
+            LazyRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedProject.isBlank(),
+                        onClick = { selectedProject = "" },
+                        label = { Text("All (${conversations.size})") },
+                    )
+                }
+                items(projectGroups, key = { it.key }) { (projId, groupItems) ->
+                    val displayName = groupItems.firstNotNullOfOrNull { it.projectName.takeIf { n -> n.isNotBlank() } }
+                        ?: "Project ${projId.take(6)}"
+                    FilterChip(
+                        selected = selectedProject == projId,
+                        onClick = { selectedProject = if (selectedProject == projId) "" else projId },
+                        label = { Text("$displayName (${groupItems.size})") },
+                    )
+                }
+                item {
+                    FilterChip(
+                        selected = includeArchived,
+                        onClick = { onToggleArchived(!includeArchived) },
+                        label = { Text("Archived") },
+                    )
                 }
             }
         }
 
-        // Conversation list
+        // Grouped conversation list
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            item { Spacer(Modifier.height(6.dp)) }
+            item { Spacer(Modifier.height(4.dp)) }
 
             if (visibleConversations.isEmpty()) {
                 item {
@@ -184,19 +285,44 @@ fun SessionsScreen(
                     }
                 }
             } else {
-                items(visibleConversations, key = { it.id }) { item ->
-                    ConversationCard(
-                        item = item,
-                        onOpen = { onOpenConversation(item) },
-                        onSpeak = {
-                            val stateWord = item.runState.removePrefix("RUN_STATE_").lowercase()
-                            onSpeakText("${item.title}. Status: $stateWord. ${item.summary}")
-                        },
-                        onTogglePin = { onToggleFlag(item, "pinned", !item.pinned) },
-                        onToggleStar = { onToggleFlag(item, "starred", !item.starred) },
-                        onToggleArchive = { onToggleFlag(item, "archived", !item.archived) },
-                        onDelete = { onDeleteConversation(item) },
-                    )
+                groupedSections.forEach { (header, sectionItems) ->
+                    if (header.isNotBlank()) {
+                        item(key = "hdr_$header") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = header,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = StatusGray,
+                                )
+                                Text(
+                                    text = "${sectionItems.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StatusGray,
+                                )
+                            }
+                        }
+                    }
+                    items(sectionItems, key = { it.id }) { item ->
+                        ConversationCard(
+                            item = item,
+                            onOpen = { onOpenConversation(item) },
+                            onSpeak = {
+                                val stateWord = item.runState.removePrefix("RUN_STATE_").lowercase()
+                                onSpeakText("${item.title}. Status: $stateWord. ${item.summary}")
+                            },
+                            onTogglePin = { onToggleFlag(item, "pinned", !item.pinned) },
+                            onToggleStar = { onToggleFlag(item, "starred", !item.starred) },
+                            onToggleArchive = { onToggleFlag(item, "archived", !item.archived) },
+                            onDelete = { onDeleteConversation(item) },
+                        )
+                    }
                 }
             }
             item { Spacer(Modifier.height(8.dp)) }
@@ -276,6 +402,65 @@ fun SessionsScreen(
                 }
             }
         }
+    }
+
+    if (showNewProjectDialog) {
+        val defaultParent = remember(projects) {
+            projects.firstOrNull { it.folderPath.isNotBlank() }?.folderPath?.let { path ->
+                val idx = maxOf(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+                if (idx > 0) path.substring(0, idx) else ""
+            }.orEmpty()
+        }
+        var projName by remember { mutableStateOf("") }
+        var parentDir by remember(defaultParent) { mutableStateOf(defaultParent) }
+        var firstPrompt by remember { mutableStateOf("") }
+
+        AlertDialog(
+            onDismissRequest = { showNewProjectDialog = false },
+            title = { Text("Add new project") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = projName,
+                        onValueChange = { projName = it },
+                        label = { Text("Project name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = parentDir,
+                        onValueChange = { parentDir = it },
+                        label = { Text("Host parent folder (optional)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = firstPrompt,
+                        onValueChange = { firstPrompt = it },
+                        label = { Text("First task / prompt (optional)") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Creates the project folder on ${device.displayName} and optionally starts its first chat. Note: Antigravity blocks external CreateProject API calls (HTTP 403), so open the folder once in Antigravity on the PC to pin it to the desktop sidebar.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = StatusGray,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = device.online && projName.isNotBlank(),
+                    onClick = {
+                        onCreateNewProject(projName, parentDir, firstPrompt)
+                        showNewProjectDialog = false
+                    },
+                ) { Text("Create") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewProjectDialog = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

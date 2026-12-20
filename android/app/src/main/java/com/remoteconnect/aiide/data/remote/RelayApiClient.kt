@@ -48,6 +48,18 @@ data class ChatMessage(
     val createdAt: String,
 )
 
+data class ProjectInfo(
+    val id: String,
+    val name: String,
+    val folderPath: String,
+)
+
+data class CreateProjectResult(
+    val name: String,
+    val folderPath: String,
+    val note: String,
+)
+
 class RelayApiClient {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val gson = Gson()
@@ -241,6 +253,39 @@ class RelayApiClient {
                 createdAt = o.get("createdAt")?.asString.orEmpty(),
             )
         }
+    }
+
+    suspend fun listProjects(baseUrl: String, deviceId: String): List<ProjectInfo> {
+        val data = callRpc(baseUrl, deviceId, "antigravity", "ListProjects", JsonObject())
+        val arr = data.getAsJsonArray("projects") ?: JsonArray()
+        return arr.mapNotNull { el ->
+            val o = el.asJsonObject
+            val id = o.get("id")?.asString ?: return@mapNotNull null
+            val name = o.get("name")?.asString ?: return@mapNotNull null
+            ProjectInfo(
+                id = id,
+                name = name,
+                folderPath = o.get("folderPath")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+            )
+        }
+    }
+
+    suspend fun createProjectFolder(
+        baseUrl: String,
+        deviceId: String,
+        name: String,
+        parentDir: String,
+    ): CreateProjectResult {
+        val payload = JsonObject().apply {
+            addProperty("name", name.trim())
+            if (parentDir.isNotBlank()) addProperty("parentDir", parentDir.trim())
+        }
+        val data = callRpc(baseUrl, deviceId, "antigravity", "CreateProjectFolder", payload)
+        return CreateProjectResult(
+            name = data.get("name")?.asString ?: name.trim(),
+            folderPath = data.get("folderPath")?.asString.orEmpty(),
+            note = data.get("note")?.asString.orEmpty(),
+        )
     }
 
     suspend fun fetchHistory(baseUrl: String, accountEmail: String): List<HistoryEntry> =

@@ -13,6 +13,7 @@ import com.remoteconnect.aiide.data.local.RemoteConnectDb
 import com.remoteconnect.aiide.data.remote.ChatMessage
 import com.remoteconnect.aiide.data.remote.HistoryEntry
 import com.remoteconnect.aiide.data.remote.PairingCodeResult
+import com.remoteconnect.aiide.data.remote.ProjectInfo
 import com.remoteconnect.aiide.data.remote.RelayApiClient
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -55,6 +56,9 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _chatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
     val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
+
+    private val _projects = MutableStateFlow<List<ProjectInfo>>(emptyList())
+    val projects: StateFlow<List<ProjectInfo>> = _projects.asStateFlow()
 
     private val _pairingCode = MutableStateFlow<PairingCodeResult?>(null)
     val pairingCode: StateFlow<PairingCodeResult?> = _pairingCode.asStateFlow()
@@ -164,8 +168,52 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         _selectedDevice.value = device
         _selectedConversation.value = null
         _chatMessages.value = emptyList()
+        _projects.value = emptyList()
         if (device != null) {
             loadConversations(device)
+            loadProjects(device)
+        }
+    }
+
+    fun loadProjects(device: DeviceEntity) {
+        viewModelScope.launch {
+            runCatching {
+                _projects.value = api.listProjects(_relayUrl.value, device.id)
+            }
+        }
+    }
+
+    fun createNewProject(name: String, parentDir: String, initialPrompt: String) {
+        val device = _selectedDevice.value ?: return
+        val cleanName = name.trim()
+        if (cleanName.isBlank()) {
+            _statusBanner.value = "Enter a project name"
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                val created = api.createProjectFolder(_relayUrl.value, device.id, cleanName, parentDir)
+                if (initialPrompt.isNotBlank()) {
+                    val payload = JsonObject().apply {
+                        addProperty("title", created.name)
+                        addProperty("model", "flash")
+                        add("tags", JsonArray().apply { add("project:${created.name}") })
+                        add("prompt", JsonArray().apply {
+                            add(JsonObject().apply { addProperty("text", initialPrompt.trim()) })
+                        })
+                    }
+                    api.callRpc(_relayUrl.value, device.id, "antigravity", "CreateConversation", payload)
+                    loadConversations(device)
+                }
+                _statusBanner.value = buildString {
+                    append("Created folder: ${created.folderPath}")
+                    if (created.note.isNotBlank()) append(". ${created.note}")
+                }
+            }.onFailure {
+                _statusBanner.value = "Could not create project folder: ${it.message}"
+            }
+            _isBusy.value = false
         }
     }
 

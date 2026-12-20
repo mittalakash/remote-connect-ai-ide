@@ -32,6 +32,8 @@ ALLOWED_METHODS: dict[str, set[str]] = {
         "CreateConversation",
         "UpdateConversation",
         "DeleteConversation",
+        "ListProjects",
+        "CreateProjectFolder",
     },
     "claude": {"GetStatus", "ListSessions", "CreatePrompt"},
     "vscode": {"GetStatus", "ListWorkspaces"},

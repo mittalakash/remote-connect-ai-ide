@@ -89,6 +89,7 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
     val selectedDevice by vm.selectedDevice.collectAsState()
     val selectedConversation by vm.selectedConversation.collectAsState()
     val chatMessages by vm.chatMessages.collectAsState()
+    val projects by vm.projects.collectAsState()
     val conversations by vm.conversations.collectAsState()
     val history by vm.history.collectAsState()
     val wsConnected by vm.wsConnected.collectAsState()
@@ -276,12 +277,16 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                 SessionsScreen(
                     device = activeDevice,
                     conversations = conversations,
+                    projects = projects,
                     includeArchived = includeArchived,
                     isListening = isListening,
                     voiceDraft = voiceDraft,
                     onVoiceDraftConsumed = { voiceDraft = "" },
                     onBack = { vm.selectDevice(null) },
-                    onRefresh = { vm.loadConversations(activeDevice) },
+                    onRefresh = {
+                        vm.loadConversations(activeDevice)
+                        vm.loadProjects(activeDevice)
+                    },
                     onToggleArchived = { vm.setIncludeArchived(it) },
                     onStartVoice = triggerVoiceInput,
                     onStopVoice = { voice.stopListening() },
@@ -291,6 +296,9 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                         vm.createConversation(title, prompt, model, inputMode, projectId) { summary ->
                             if (autoSpeak) voice.speak(summary)
                         }
+                    },
+                    onCreateNewProject = { name, parentDir, firstPrompt ->
+                        vm.createNewProject(name, parentDir, firstPrompt)
                     },
                     onToggleFlag = { item, field, value -> vm.toggleConversationFlag(item, field, value) },
                     onDeleteConversation = { vm.deleteConversation(it) },

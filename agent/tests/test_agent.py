@@ -109,3 +109,29 @@ def test_project_names_and_transcript_reader(tmp_path: Path) -> None:
         raise AssertionError("Expected ValueError for unsafe conversationId")
     except ValueError:
         pass
+
+
+def test_create_workspace_folder_safety(tmp_path: Path) -> None:
+    from agent.providers.antigravity import create_workspace_folder, load_projects_with_paths
+
+    res = create_workspace_folder("MyNewApp", parent_dir=str(tmp_path))
+    assert res["created"] is True
+    assert (tmp_path / "MyNewApp").is_dir()
+
+    try:
+        create_workspace_folder("../escape", parent_dir=str(tmp_path))
+        raise AssertionError("Expected ValueError for path traversal project name")
+    except ValueError:
+        pass
+
+    proj_dir = tmp_path / "projects"
+    proj_dir.mkdir()
+    import json
+    (proj_dir / "p1.json").write_text(
+        json.dumps({"name": "Alpha", "projectResources": {"resources": [{"folderUri": "file:///c%3A/Work/Alpha"}]}}),
+        encoding="utf-8",
+    )
+    items = load_projects_with_paths(proj_dir)
+    assert len(items) == 1
+    assert items[0]["name"] == "Alpha"
+    assert items[0]["folderPath"] == "c:/Work/Alpha"

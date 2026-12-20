@@ -13,7 +13,70 @@ import httpx
 from .base import AgentProvider
 
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
+_SAFE_PROJECT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,63}$")
 _USER_REQ_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
+
+
+def load_projects_with_paths(projects_dir: Path | None = None) -> list[dict[str, str]]:
+    """Lists existing Antigravity projects (id, name, folderPath) without touching config.json."""
+    from urllib.parse import unquote, urlparse
+
+    target = projects_dir or (Path.home() / ".gemini" / "config" / "projects")
+    items: list[dict[str, str]] = []
+    if not target.is_dir():
+        return items
+    for entry in sorted(target.glob("*.json")):
+        try:
+            data = json.loads(entry.read_text(encoding="utf-8"))
+            name = str(data.get("name") or data.get("displayName") or data.get("title") or "").strip()
+            if not name or name.startswith("swarm/") or name == "remote-connect-agent":
+                continue
+            folder_path = ""
+            resources = (data.get("projectResources") or {}).get("resources") or []
+            if resources and isinstance(resources[0], dict):
+                raw_uri = str(resources[0].get("folderUri") or "")
+                if raw_uri.startswith("file://"):
+                    parsed = urlparse(raw_uri)
+                    p = unquote(parsed.path or "")
+                    if len(p) >= 3 and p[0] == "/" and p[2] == ":":
+                        p = p[1:]
+                    folder_path = p
+            items.append({"id": entry.stem, "name": name, "folderPath": folder_path})
+        except Exception:  # noqa: BLE001
+            continue
+    return items
+
+
+def create_workspace_folder(name: str, parent_dir: str | None = None) -> dict[str, Any]:
+    """
+    Creates a new project folder on the host PC under an explicitly selected parent directory
+    (or the configured REMOTE_CONNECT_PROJECTS_ROOT / ~/Projects default).
+    Does NOT write to Antigravity's restricted internal config/project APIs.
+    """
+    clean_name = name.strip()
+    if not _SAFE_PROJECT_NAME_RE.match(clean_name) or ".." in clean_name:
+        raise ValueError("Invalid project name. Use letters, numbers, spaces, '-', '_', or '.'.")
+
+    if parent_dir and parent_dir.strip():
+        root = Path(parent_dir.strip()).expanduser().resolve()
+    else:
+        env_root = os.getenv("REMOTE_CONNECT_PROJECTS_ROOT", "").strip()
+        if env_root:
+            root = Path(env_root).expanduser().resolve()
+        else:
+            existing = [Path(p["folderPath"]).parent for p in load_projects_with_paths() if p.get("folderPath")]
+            root = existing[0].resolve() if existing else (Path.home() / "Projects").resolve()
+
+    target = (root / clean_name).resolve()
+    if root not in target.parents:
+        raise ValueError("Target folder must be inside the selected parent directory.")
+    target.mkdir(parents=True, exist_ok=True)
+    return {
+        "name": clean_name,
+        "folderPath": str(target),
+        "created": True,
+        "note": "Folder created on host PC. Antigravity blocks external CreateProject calls (HTTP 403), so open this folder once in Antigravity on the host PC to add it to the desktop sidebar.",
+    }
 
 
 def _utc_now_iso() -> str:
@@ -192,6 +255,13 @@ class AntigravityProvider(AgentProvider):
                 limit = int(payload.get("limit") or 80)
                 messages = read_transcript_messages(cid, limit=limit)
                 return {"conversationId": cid, "messages": messages}
+            if method == "ListProjects":
+                return {"projects": load_projects_with_paths()}
+            if method == "CreateProjectFolder":
+                return create_workspace_folder(
+                    name=str(payload.get("name") or ""),
+                    parent_dir=payload.get("parentDir"),
+                )
             result = await self._call_live(method, payload)
             if method == "ListConversations":
                 self._enrich_projects(result.get("conversations") or [])
@@ -265,6 +335,24 @@ class AntigravityProvider(AgentProvider):
                 if c["id"] == cid:
                     return {"conversation": c}
             raise ValueError(f"Conversation not found: {cid}")
+
+        if method == "ListProjects":
+            return {
+                "projects": [
+                    {"id": "demo-proj-1", "name": "RemoteConnectDemo", "folderPath": "C:\\Projects\\RemoteConnectDemo"}
+                ]
+            }
+
+        if method == "CreateProjectFolder":
+            name = str(payload.get("name") or "").strip()
+            if not _SAFE_PROJECT_NAME_RE.match(name):
+                raise ValueError("Invalid project name")
+            return {
+                "name": name,
+                "folderPath": f"C:\\Projects\\{name}",
+                "created": True,
+                "note": "Demo mode: simulated project folder creation.",
+            }
 
         if method == "GetConversationTranscript":
             cid = str(payload.get("conversationId") or "")

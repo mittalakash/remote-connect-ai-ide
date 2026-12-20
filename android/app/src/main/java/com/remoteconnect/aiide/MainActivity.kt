@@ -61,8 +61,11 @@ import com.remoteconnect.aiide.ui.AccountSwitcherButton
 import com.remoteconnect.aiide.ui.BrandBlue
 import com.remoteconnect.aiide.ui.CanvasBg
 import com.remoteconnect.aiide.ui.ChatDetailScreen
+import com.remoteconnect.aiide.ui.ClaudeCodeView
 import com.remoteconnect.aiide.ui.DevicesScreen
+import com.remoteconnect.aiide.ui.EditorWorkspacesView
 import com.remoteconnect.aiide.ui.HistoryScreen
+import com.remoteconnect.aiide.ui.ProviderSwitcherBar
 import com.remoteconnect.aiide.ui.RemoteConnectTheme
 import com.remoteconnect.aiide.ui.RemoteViewModel
 import com.remoteconnect.aiide.ui.SessionsScreen
@@ -94,6 +97,9 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
     val projects by vm.projects.collectAsState()
     val models by vm.models.collectAsState()
     val selectedModelId by vm.selectedModelId.collectAsState()
+    val activeProvider by vm.activeProvider.collectAsState()
+    val editorWorkspaces by vm.editorWorkspaces.collectAsState()
+    val claudeOutput by vm.claudeOutput.collectAsState()
     val conversations by vm.conversations.collectAsState()
     val history by vm.history.collectAsState()
     val wsConnected by vm.wsConnected.collectAsState()
@@ -307,39 +313,72 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                     onSpeakText = { voice.speak(it) },
                 )
             } else if (activeDevice != null) {
-                SessionsScreen(
-                    device = activeDevice,
-                    conversations = conversations,
-                    projects = projects,
-                    models = models,
-                    selectedModelId = selectedModelId,
-                    onSelectModel = { vm.setSelectedModel(it) },
-                    includeArchived = includeArchived,
-                    isListening = isListening,
-                    voiceDraft = voiceDraft,
-                    onVoiceDraftConsumed = { voiceDraft = "" },
-                    onBack = { vm.selectDevice(null) },
-                    onRefresh = {
-                        vm.loadConversations(activeDevice)
-                        vm.loadProjects(activeDevice)
-                        vm.loadModels(activeDevice)
-                    },
-                    onToggleArchived = { vm.setIncludeArchived(it) },
-                    onStartVoice = triggerVoiceInput,
-                    onStopVoice = { voice.stopListening() },
-                    onSpeakText = { voice.speak(it) },
-                    onOpenConversation = { vm.openConversation(it) },
-                    onCreateConversation = { title, prompt, model, inputMode, projectId ->
-                        vm.createConversation(title, prompt, model, inputMode, projectId) { summary ->
-                            if (autoSpeak) voice.speak(summary)
-                        }
-                    },
-                    onCreateNewProject = { name, parentDir, firstPrompt ->
-                        vm.createNewProject(name, parentDir, firstPrompt)
-                    },
-                    onToggleFlag = { item, field, value -> vm.toggleConversationFlag(item, field, value) },
-                    onDeleteConversation = { vm.deleteConversation(it) },
-                )
+                Column(modifier = Modifier.fillMaxSize()) {
+                    ProviderSwitcherBar(
+                        providers = activeDevice.providers,
+                        activeProvider = activeProvider,
+                        onSelectProvider = { vm.setActiveProvider(it) },
+                    )
+                    when (activeProvider) {
+                        "claude" -> ClaudeCodeView(
+                            device = activeDevice,
+                            output = claudeOutput,
+                            isListening = isListening,
+                            voiceDraft = voiceDraft,
+                            onVoiceDraftConsumed = { voiceDraft = "" },
+                            onBack = { vm.selectDevice(null) },
+                            onStartVoice = triggerVoiceInput,
+                            onStopVoice = { voice.stopListening() },
+                            onSpeakText = { voice.speak(it) },
+                            onSendPrompt = { prompt, mode ->
+                                vm.sendClaudePrompt(prompt, mode) { reply ->
+                                    if (autoSpeak) voice.speak(reply)
+                                }
+                            },
+                        )
+                        "vscode", "cursor" -> EditorWorkspacesView(
+                            device = activeDevice,
+                            provider = activeProvider,
+                            workspaces = editorWorkspaces,
+                            onBack = { vm.selectDevice(null) },
+                            onRefresh = { vm.loadEditorWorkspaces(activeDevice, activeProvider) },
+                            onOpenWorkspace = { folder -> vm.openWorkspaceOnHost(activeProvider, folder) },
+                        )
+                        else -> SessionsScreen(
+                            device = activeDevice,
+                            conversations = conversations,
+                            projects = projects,
+                            models = models,
+                            selectedModelId = selectedModelId,
+                            onSelectModel = { vm.setSelectedModel(it) },
+                            includeArchived = includeArchived,
+                            isListening = isListening,
+                            voiceDraft = voiceDraft,
+                            onVoiceDraftConsumed = { voiceDraft = "" },
+                            onBack = { vm.selectDevice(null) },
+                            onRefresh = {
+                                vm.loadConversations(activeDevice)
+                                vm.loadProjects(activeDevice)
+                                vm.loadModels(activeDevice)
+                            },
+                            onToggleArchived = { vm.setIncludeArchived(it) },
+                            onStartVoice = triggerVoiceInput,
+                            onStopVoice = { voice.stopListening() },
+                            onSpeakText = { voice.speak(it) },
+                            onOpenConversation = { vm.openConversation(it) },
+                            onCreateConversation = { title, prompt, model, inputMode, projectId ->
+                                vm.createConversation(title, prompt, model, inputMode, projectId) { summary ->
+                                    if (autoSpeak) voice.speak(summary)
+                                }
+                            },
+                            onCreateNewProject = { name, parentDir, firstPrompt ->
+                                vm.createNewProject(name, parentDir, firstPrompt)
+                            },
+                            onToggleFlag = { item, field, value -> vm.toggleConversationFlag(item, field, value) },
+                            onDeleteConversation = { vm.deleteConversation(it) },
+                        )
+                    }
+                }
             } else {
                 when (currentTab) {
                     0 -> DevicesScreen(

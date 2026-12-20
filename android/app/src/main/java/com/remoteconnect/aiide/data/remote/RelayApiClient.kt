@@ -65,6 +65,11 @@ data class ModelOption(
     val label: String,
 )
 
+data class WorkspaceInfo(
+    val name: String,
+    val folderPath: String,
+)
+
 class RelayApiClient {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val gson = Gson()
@@ -318,6 +323,27 @@ class RelayApiClient {
             if (modelId.isNotBlank()) addProperty("model", modelId)
         }
         callRpc(baseUrl, deviceId, "antigravity", "SendMessage", payload, inputMode = inputMode)
+    }
+
+    suspend fun listEditorWorkspaces(baseUrl: String, deviceId: String, provider: String): List<WorkspaceInfo> {
+        val data = callRpc(baseUrl, deviceId, provider, "ListWorkspaces", JsonObject())
+        val arr = data.getAsJsonArray("workspaces") ?: JsonArray()
+        return arr.mapNotNull { el ->
+            val o = el.asJsonObject
+            val folder = o.get("folderPath")?.asString ?: return@mapNotNull null
+            WorkspaceInfo(name = o.get("name")?.asString ?: folder, folderPath = folder)
+        }
+    }
+
+    suspend fun openEditorWorkspace(baseUrl: String, deviceId: String, provider: String, folderPath: String) {
+        val payload = JsonObject().apply { addProperty("folderPath", folderPath) }
+        callRpc(baseUrl, deviceId, provider, "OpenWorkspace", payload)
+    }
+
+    suspend fun runClaudePrompt(baseUrl: String, deviceId: String, prompt: String, inputMode: String): String {
+        val payload = JsonObject().apply { addProperty("prompt", prompt.trim()) }
+        val data = callRpc(baseUrl, deviceId, "claude", "CreatePrompt", payload, inputMode = inputMode)
+        return data.get("output")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
     }
 
     suspend fun fetchHistory(baseUrl: String, accountEmail: String): List<HistoryEntry> =

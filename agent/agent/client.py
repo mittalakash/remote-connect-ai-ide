@@ -11,12 +11,14 @@ from typing import Any
 import httpx
 import websockets
 
+from .ide_detect import detect_installed_ides
 from .process_check import detect_running_tools
 from .providers.antigravity import AntigravityProvider
 from .providers.base import AgentProvider
-from .providers.stubs import StubProvider
+from .providers.claude_code import ClaudeCodeProvider
+from .providers.editor import EditorProvider
 
-AGENT_VERSION = "1.1.1"
+AGENT_VERSION = "1.2.0"
 DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / ".agent_config.json"
 
 
@@ -104,9 +106,9 @@ class HostAgent:
         mode = str(config.get("mode") or os.getenv("AGENT_MODE", "mock"))
         self.providers: dict[str, AgentProvider] = {
             "antigravity": AntigravityProvider(mode=mode),
-            "claude": StubProvider("claude", "Claude Code"),
-            "vscode": StubProvider("vscode", "VS Code"),
-            "cursor": StubProvider("cursor", "Cursor"),
+            "claude": ClaudeCodeProvider(),
+            "vscode": EditorProvider("vscode", "VS Code", "Code"),
+            "cursor": EditorProvider("cursor", "Cursor", "Cursor"),
         }
         self._stop_event = asyncio.Event()
 
@@ -116,7 +118,7 @@ class HostAgent:
     async def _collect_status(self) -> dict[str, Any]:
         ag = self.providers["antigravity"]
         ag_running = await ag.is_running()
-        detected = set(detect_running_tools())
+        detected = set(detect_running_tools()) | set(detect_installed_ides())
         if ag_running:
             detected.add("antigravity")
         active, total = await ag.get_counts() if ag_running else (0, 0)

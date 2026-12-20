@@ -16,6 +16,7 @@ import com.remoteconnect.aiide.data.remote.ModelOption
 import com.remoteconnect.aiide.data.remote.PairingCodeResult
 import com.remoteconnect.aiide.data.remote.ProjectInfo
 import com.remoteconnect.aiide.data.remote.RelayApiClient
+import com.remoteconnect.aiide.data.remote.WorkspaceInfo
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -75,6 +76,64 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _selectedModelId = MutableStateFlow("flash")
     val selectedModelId: StateFlow<String> = _selectedModelId.asStateFlow()
+
+    private val _activeProvider = MutableStateFlow("antigravity")
+    val activeProvider: StateFlow<String> = _activeProvider.asStateFlow()
+
+    private val _editorWorkspaces = MutableStateFlow<List<WorkspaceInfo>>(emptyList())
+    val editorWorkspaces: StateFlow<List<WorkspaceInfo>> = _editorWorkspaces.asStateFlow()
+
+    private val _claudeOutput = MutableStateFlow("")
+    val claudeOutput: StateFlow<String> = _claudeOutput.asStateFlow()
+
+    fun setActiveProvider(provider: String) {
+        _activeProvider.value = provider
+        val dev = _selectedDevice.value ?: return
+        if (provider == "vscode" || provider == "cursor") {
+            loadEditorWorkspaces(dev, provider)
+        }
+    }
+
+    fun loadEditorWorkspaces(device: DeviceEntity, provider: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                _editorWorkspaces.value = api.listEditorWorkspaces(_relayUrl.value, device.id, provider)
+            }.onFailure {
+                _editorWorkspaces.value = emptyList()
+                _statusBanner.value = "Could not load $provider workspaces: ${it.message}"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun openWorkspaceOnHost(provider: String, folderPath: String) {
+        val device = _selectedDevice.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                api.openEditorWorkspace(_relayUrl.value, device.id, provider, folderPath)
+                _statusBanner.value = "Opened $folderPath in $provider"
+            }.onFailure {
+                _statusBanner.value = "Could not open workspace: ${it.message}"
+            }
+        }
+    }
+
+    fun sendClaudePrompt(prompt: String, inputMode: String, onReply: (String) -> Unit = {}) {
+        val device = _selectedDevice.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                val reply = api.runClaudePrompt(_relayUrl.value, device.id, prompt, inputMode)
+                _claudeOutput.value = reply
+                refreshHistory()
+                if (reply.isNotBlank()) onReply(reply)
+            }.onFailure {
+                _statusBanner.value = "Claude Code error: ${it.message}"
+            }
+            _isBusy.value = false
+        }
+    }
 
     fun setSelectedModel(modelId: String) {
         _selectedModelId.value = modelId

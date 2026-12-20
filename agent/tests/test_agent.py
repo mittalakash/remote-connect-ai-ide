@@ -171,3 +171,26 @@ def test_list_models_and_send_message_live(monkeypatch) -> None:
     assert sent[0][0] == "SendUserCascadeMessage"
     assert sent[0][1]["cascadeId"] == "d04a1cbc-bacd-4823-be04-7bcbf950fdec"
     assert sent[0][1]["items"] == [{"text": "Check build"}]
+
+
+def test_editor_provider_lists_workspaces(tmp_path: Path) -> None:
+    import json
+    from agent.providers.editor import EditorProvider
+
+    storage = tmp_path / "storage.json"
+    storage.write_text(
+        json.dumps(
+            {
+                "backupWorkspaces": {
+                    "folders": [{"folderUri": "file:///c%3A/Projects/Alpha"}]
+                },
+                "profileAssociations": {
+                    "workspaces": {"file:///c%3A/Projects/Beta": "default"}
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    editor = EditorProvider("vscode", "VS Code", "Code")
+    items = editor._list_workspaces(storage_path=storage)
+    assert [i["name"] for i in items] == ["Alpha", "Beta"]

@@ -14,6 +14,7 @@ from tkinter import messagebox, ttk
 from typing import Any
 
 from .client import HostAgent, load_config, pair_with_relay, unpair_with_relay
+from .ide_detect import detect_installed_ides
 from .process_check import detect_running_tools
 
 DEFAULT_RELAY_URL = os.getenv(
@@ -256,19 +257,25 @@ class AgentDesktopApp:
                     )
                 )
                 sidecar_note = ""
-                try:
-                    install_antigravity_sidecar()
-                    sidecar_note = (
-                        "\n\nAntigravity live mode configured automatically!\n"
-                        "Open Antigravity -> Automations -> toggle 'Remote Connect AI IDE Agent' ON."
-                    )
-                except Exception:  # noqa: BLE001
-                    pass
+                installed = detect_installed_ides()
+                if "antigravity" in installed:
+                    try:
+                        install_antigravity_sidecar()
+                        sidecar_note = (
+                            "\n\nAntigravity live mode configured automatically!\n"
+                            "Open Antigravity -> Automations -> toggle 'Remote Connect AI IDE Agent' ON."
+                        )
+                    except Exception:  # noqa: BLE001
+                        pass
+                found_label = ", ".join(t.title() for t in installed) or "None"
                 self.config = cfg
                 self.runner.start(cfg)
                 self._render()
-                if sidecar_note:
-                    messagebox.showinfo("Computer Paired!", f"Paired as '{name}'.{sidecar_note}", parent=self.root)
+                messagebox.showinfo(
+                    "Computer Paired!",
+                    f"Paired as '{name}'.\nDetected IDEs: {found_label}{sidecar_note}",
+                    parent=self.root,
+                )
             except Exception as exc:  # noqa: BLE001
                 messagebox.showerror("Pairing failed", str(exc), parent=self.root)
 
@@ -288,7 +295,11 @@ class AgentDesktopApp:
         ).pack(side=tk.LEFT)
 
     def _render_status_card(self, card: tk.Frame, cfg: dict[str, Any]) -> None:
-        tools = ", ".join(t.title() for t in detect_running_tools()) or "None detected"
+        installed = detect_installed_ides()
+        running = set(detect_running_tools())
+        tools_summary = ", ".join(
+            f"{t.title()} ({'running' if t in running else 'installed'})" for t in installed
+        ) or "None detected"
         code_display = cfg.get("pairingCode") or "Paired (code not saved)"
         sidecar_ready = sidecar_manifest_path().exists()
 
@@ -309,7 +320,7 @@ class AgentDesktopApp:
         _info_row("Computer", str(cfg.get("displayName", "")))
         _info_row("Pairing code", code_display, mono=True)
         _info_row("Device ID", str(cfg.get("deviceId", "")), mono=True)
-        _info_row("Detected IDEs", tools)
+        _info_row("Detected IDEs", tools_summary)
         _info_row("Live Sidecar", "Installed (enable in Automations)" if sidecar_ready else "Not installed")
 
         tk.Label(

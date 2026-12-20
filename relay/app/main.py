@@ -38,8 +38,8 @@ ALLOWED_METHODS: dict[str, set[str]] = {
         "SendMessage",
     },
     "claude": {"GetStatus", "ListSessions", "CreatePrompt"},
-    "vscode": {"GetStatus", "ListWorkspaces"},
-    "cursor": {"GetStatus", "ListWorkspaces"},
+    "vscode": {"GetStatus", "ListWorkspaces", "OpenWorkspace"},
+    "cursor": {"GetStatus", "ListWorkspaces", "OpenWorkspace"},
 }
 
 

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Mic
@@ -55,9 +56,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.remoteconnect.aiide.data.local.ConversationEntity
 import com.remoteconnect.aiide.data.local.DeviceEntity
+import com.remoteconnect.aiide.data.remote.ModelOption
 import com.remoteconnect.aiide.data.remote.ProjectInfo
 import java.time.Instant
 import java.time.LocalDate
@@ -86,6 +89,9 @@ fun SessionsScreen(
     device: DeviceEntity,
     conversations: List<ConversationEntity>,
     projects: List<ProjectInfo>,
+    models: List<ModelOption>,
+    selectedModelId: String,
+    onSelectModel: (String) -> Unit,
     includeArchived: Boolean,
     isListening: Boolean,
     voiceDraft: String,
@@ -104,11 +110,12 @@ fun SessionsScreen(
 ) {
     var prompt by remember { mutableStateOf("") }
     var lastInputMode by remember { mutableStateOf("text") }
-    var selectedModel by remember { mutableStateOf("flash") }
+    var showModelMenu by remember { mutableStateOf(false) }
     var selectedProject by remember(device.id) { mutableStateOf("") }
     var groupBy by remember { mutableStateOf(GroupByMode.PROJECT) }
     var showGroupMenu by remember { mutableStateOf(false) }
     var showNewProjectDialog by remember { mutableStateOf(false) }
+    val activeModelLabel = models.find { it.id == selectedModelId }?.label ?: "Select model"
 
     val projectGroups = remember(conversations) {
         conversations
@@ -337,15 +344,46 @@ fun SessionsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    listOf("flash_lite" to "Fast", "flash" to "Balanced", "pro" to "Pro").forEach { (id, label) ->
+                    Box {
                         FilterChip(
-                            selected = selectedModel == id,
-                            onClick = { selectedModel = id },
-                            label = { Text(label) },
+                            selected = true,
+                            onClick = { showModelMenu = true },
+                            label = {
+                                Text(
+                                    text = activeModelLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
                         )
+                        DropdownMenu(
+                            expanded = showModelMenu,
+                            onDismissRequest = { showModelMenu = false },
+                            modifier = Modifier.width(260.dp),
+                        ) {
+                            models.forEach { m ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = m.label,
+                                            fontWeight = if (m.id == selectedModelId) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (m.id == selectedModelId) BrandBlue else Color(0xFF202124),
+                                        )
+                                    },
+                                    onClick = {
+                                        onSelectModel(m.id)
+                                        showModelMenu = false
+                                    },
+                                )
+                            }
+                        }
                     }
                     if (isListening) {
                         Text("Listening...", style = MaterialTheme.typography.labelMedium, color = BrandBlue)
@@ -387,7 +425,7 @@ fun SessionsScreen(
                         onClick = {
                             val text = prompt.trim()
                             prompt = ""
-                            onCreateConversation("", text, selectedModel, lastInputMode, selectedProject)
+                            onCreateConversation("", text, selectedModelId, lastInputMode, selectedProject)
                             lastInputMode = "text"
                         },
                         colors = IconButtonDefaults.iconButtonColors(

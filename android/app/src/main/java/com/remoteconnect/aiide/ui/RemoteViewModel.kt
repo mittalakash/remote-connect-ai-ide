@@ -312,6 +312,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         _chatMessages.value = emptyList()
         if (conversation != null) {
             refreshTranscript(conversation)
+            _selectedDevice.value?.let { loadModels(it) }
         }
     }
 

@@ -310,6 +310,9 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                     device = activeDevice,
                     conversations = conversations,
                     projects = projects,
+                    models = models,
+                    selectedModelId = selectedModelId,
+                    onSelectModel = { vm.setSelectedModel(it) },
                     includeArchived = includeArchived,
                     isListening = isListening,
                     voiceDraft = voiceDraft,
@@ -318,6 +321,7 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                     onRefresh = {
                         vm.loadConversations(activeDevice)
                         vm.loadProjects(activeDevice)
+                        vm.loadModels(activeDevice)
                     },
                     onToggleArchived = { vm.setIncludeArchived(it) },
                     onStartVoice = triggerVoiceInput,

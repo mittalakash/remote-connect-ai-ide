@@ -1,5 +1,9 @@
 package com.remoteconnect.aiide.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,11 +21,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Refresh
@@ -46,12 +52,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.remoteconnect.aiide.data.local.ConversationEntity
 import com.remoteconnect.aiide.data.remote.ChatMessage
 import com.remoteconnect.aiide.data.remote.ModelOption
+import kotlinx.coroutines.delay
 
 @Composable
 fun ChatDetailScreen(
@@ -71,8 +79,10 @@ fun ChatDetailScreen(
     onSendMessage: (text: String, inputMode: String) -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onSilentPoll: () -> Unit,
     onSpeakText: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     val listState = rememberLazyListState()
     var draft by remember { mutableStateOf("") }
     var lastInputMode by remember { mutableStateOf("text") }
@@ -84,9 +94,23 @@ fun ChatDetailScreen(
         onVoiceDraftConsumed()
     }
 
+    // Live auto-refresh while chat screen is open so progress updates stream in automatically
+    LaunchedEffect(conversation.id, online) {
+        if (!online) return@LaunchedEffect
+        while (true) {
+            delay(3000)
+            onSilentPoll()
+        }
+    }
+
+    // Auto-scroll only when the user is already near the bottom (don't fight reading/selecting!)
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
-            listState.scrollToItem(messages.lastIndex)
+            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val nearBottom = messages.size <= 3 || lastVisible >= messages.size - 3
+            if (nearBottom) {
+                listState.scrollToItem(messages.lastIndex)
+            }
         }
     }
 
@@ -200,25 +224,47 @@ fun ChatDetailScreen(
                                         fontWeight = FontWeight.SemiBold,
                                         color = if (isUser) BrandBlue else StatusGreen,
                                     )
-                                    if (!isUser) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
                                         IconButton(
-                                            onClick = { onSpeakText(msg.text) },
-                                            modifier = Modifier.size(22.dp),
+                                            onClick = {
+                                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                cm.setPrimaryClip(ClipData.newPlainText("Message", msg.text))
+                                                Toast.makeText(context, "Copied message", Toast.LENGTH_SHORT).show()
+                                            },
+                                            modifier = Modifier.size(24.dp),
                                         ) {
                                             Icon(
-                                                Icons.AutoMirrored.Filled.VolumeUp,
-                                                contentDescription = "Read aloud",
-                                                tint = BrandBlue,
-                                                modifier = Modifier.size(15.dp),
+                                                Icons.Default.ContentCopy,
+                                                contentDescription = "Copy message",
+                                                tint = StatusGray,
+                                                modifier = Modifier.size(14.dp),
                                             )
+                                        }
+                                        if (!isUser) {
+                                            IconButton(
+                                                onClick = { onSpeakText(msg.text) },
+                                                modifier = Modifier.size(24.dp),
+                                            ) {
+                                                Icon(
+                                                    Icons.AutoMirrored.Filled.VolumeUp,
+                                                    contentDescription = "Read aloud",
+                                                    tint = BrandBlue,
+                                                    modifier = Modifier.size(15.dp),
+                                                )
+                                            }
                                         }
                                     }
                                 }
-                                Text(
-                                    text = msg.text,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = Color(0xFF202124),
-                                )
+                                SelectionContainer {
+                                    Text(
+                                        text = msg.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color(0xFF202124),
+                                    )
+                                }
                             }
                         }
                     }

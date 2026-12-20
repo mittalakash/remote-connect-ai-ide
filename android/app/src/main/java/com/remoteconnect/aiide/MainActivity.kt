@@ -302,7 +302,8 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                         }
                     },
                     onBack = { vm.openConversation(null) },
-                    onRefresh = { vm.refreshTranscript(activeConversation) },
+                    onRefresh = { vm.refreshTranscript(activeConversation, silent = false) },
+                    onSilentPoll = { vm.refreshTranscript(activeConversation, silent = true) },
                     onSpeakText = { voice.speak(it) },
                 )
             } else if (activeDevice != null) {

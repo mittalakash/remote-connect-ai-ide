@@ -247,7 +247,7 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
                         baseUrl = _relayUrl.value,
                         deviceId = device.id,
                         conversationId = conversation.id,
-                        limit = 80,
+                        limit = 120,
                     )
                     if (updated.isNotEmpty()) {
                         _chatMessages.value = updated
@@ -316,21 +316,24 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun refreshTranscript(conversation: ConversationEntity) {
+    fun refreshTranscript(conversation: ConversationEntity, silent: Boolean = false) {
         val device = _selectedDevice.value ?: return
         viewModelScope.launch {
-            _isBusy.value = true
+            if (!silent) _isBusy.value = true
             runCatching {
-                _chatMessages.value = api.getConversationTranscript(
+                val updated = api.getConversationTranscript(
                     baseUrl = _relayUrl.value,
                     deviceId = device.id,
                     conversationId = conversation.id,
-                    limit = 80,
+                    limit = 120,
                 )
+                if (_selectedConversation.value?.id == conversation.id && updated != _chatMessages.value) {
+                    _chatMessages.value = updated
+                }
             }.onFailure {
-                _statusBanner.value = "Could not load chat transcript: ${it.message}"
+                if (!silent) _statusBanner.value = "Could not load chat transcript: ${it.message}"
             }
-            _isBusy.value = false
+            if (!silent) _isBusy.value = false
         }
     }
 

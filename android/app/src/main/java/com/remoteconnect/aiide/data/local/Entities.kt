@@ -36,6 +36,7 @@ data class ConversationEntity(
     @PrimaryKey val id: String,
     val deviceId: String,
     val projectId: String = "",
+    val projectName: String = "",
     val title: String,
     val summary: String,
     val runState: String,

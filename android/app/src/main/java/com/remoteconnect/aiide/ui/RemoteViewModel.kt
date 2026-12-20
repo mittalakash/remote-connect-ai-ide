@@ -10,6 +10,7 @@ import com.remoteconnect.aiide.data.local.AppPrefs
 import com.remoteconnect.aiide.data.local.ConversationEntity
 import com.remoteconnect.aiide.data.local.DeviceEntity
 import com.remoteconnect.aiide.data.local.RemoteConnectDb
+import com.remoteconnect.aiide.data.remote.ChatMessage
 import com.remoteconnect.aiide.data.remote.HistoryEntry
 import com.remoteconnect.aiide.data.remote.PairingCodeResult
 import com.remoteconnect.aiide.data.remote.RelayApiClient
@@ -48,6 +49,12 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _selectedDevice = MutableStateFlow<DeviceEntity?>(null)
     val selectedDevice: StateFlow<DeviceEntity?> = _selectedDevice.asStateFlow()
+
+    private val _selectedConversation = MutableStateFlow<ConversationEntity?>(null)
+    val selectedConversation: StateFlow<ConversationEntity?> = _selectedConversation.asStateFlow()
+
+    private val _chatMessages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val chatMessages: StateFlow<List<ChatMessage>> = _chatMessages.asStateFlow()
 
     private val _pairingCode = MutableStateFlow<PairingCodeResult?>(null)
     val pairingCode: StateFlow<PairingCodeResult?> = _pairingCode.asStateFlow()
@@ -155,8 +162,36 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     fun selectDevice(device: DeviceEntity?) {
         _selectedDevice.value = device
+        _selectedConversation.value = null
+        _chatMessages.value = emptyList()
         if (device != null) {
             loadConversations(device)
+        }
+    }
+
+    fun openConversation(conversation: ConversationEntity?) {
+        _selectedConversation.value = conversation
+        _chatMessages.value = emptyList()
+        if (conversation != null) {
+            refreshTranscript(conversation)
+        }
+    }
+
+    fun refreshTranscript(conversation: ConversationEntity) {
+        val device = _selectedDevice.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                _chatMessages.value = api.getConversationTranscript(
+                    baseUrl = _relayUrl.value,
+                    deviceId = device.id,
+                    conversationId = conversation.id,
+                    limit = 80,
+                )
+            }.onFailure {
+                _statusBanner.value = "Could not load chat transcript: ${it.message}"
+            }
+            _isBusy.value = false
         }
     }
 

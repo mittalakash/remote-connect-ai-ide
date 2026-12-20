@@ -58,6 +58,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.remoteconnect.aiide.ui.AccountSwitcherButton
 import com.remoteconnect.aiide.ui.BrandBlue
 import com.remoteconnect.aiide.ui.CanvasBg
+import com.remoteconnect.aiide.ui.ChatDetailScreen
 import com.remoteconnect.aiide.ui.DevicesScreen
 import com.remoteconnect.aiide.ui.HistoryScreen
 import com.remoteconnect.aiide.ui.RemoteConnectTheme
@@ -86,6 +87,8 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
     val activeEmail by vm.activeEmail.collectAsState()
     val devices by vm.devices.collectAsState()
     val selectedDevice by vm.selectedDevice.collectAsState()
+    val selectedConversation by vm.selectedConversation.collectAsState()
+    val chatMessages by vm.chatMessages.collectAsState()
     val conversations by vm.conversations.collectAsState()
     val history by vm.history.collectAsState()
     val wsConnected by vm.wsConnected.collectAsState()
@@ -260,7 +263,16 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
             }
 
             val activeDevice = selectedDevice
-            if (activeDevice != null) {
+            val activeConversation = selectedConversation
+            if (activeDevice != null && activeConversation != null) {
+                ChatDetailScreen(
+                    conversation = activeConversation,
+                    messages = chatMessages,
+                    onBack = { vm.openConversation(null) },
+                    onRefresh = { vm.refreshTranscript(activeConversation) },
+                    onSpeakText = { voice.speak(it) },
+                )
+            } else if (activeDevice != null) {
                 SessionsScreen(
                     device = activeDevice,
                     conversations = conversations,
@@ -274,6 +286,7 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                     onStartVoice = triggerVoiceInput,
                     onStopVoice = { voice.stopListening() },
                     onSpeakText = { voice.speak(it) },
+                    onOpenConversation = { vm.openConversation(it) },
                     onCreateConversation = { title, prompt, model, inputMode, projectId ->
                         vm.createConversation(title, prompt, model, inputMode, projectId) { summary ->
                             if (autoSpeak) voice.speak(summary)

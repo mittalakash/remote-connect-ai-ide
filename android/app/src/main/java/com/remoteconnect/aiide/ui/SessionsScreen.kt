@@ -1,6 +1,7 @@
 package com.remoteconnect.aiide.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -65,6 +66,7 @@ fun SessionsScreen(
     onStartVoice: () -> Unit,
     onStopVoice: () -> Unit,
     onSpeakText: (String) -> Unit,
+    onOpenConversation: (ConversationEntity) -> Unit,
     onCreateConversation: (title: String, prompt: String, model: String, inputMode: String, projectId: String) -> Unit,
     onToggleFlag: (ConversationEntity, String, Boolean) -> Unit,
     onDeleteConversation: (ConversationEntity) -> Unit,
@@ -140,11 +142,12 @@ fun SessionsScreen(
                         )
                     }
                     items(projectGroups, key = { it.key }) { (projId, groupItems) ->
-                        val shortLabel = "Project ${projId.take(6)}"
+                        val displayName = groupItems.firstNotNullOfOrNull { it.projectName.takeIf { n -> n.isNotBlank() } }
+                            ?: "Project ${projId.take(6)}"
                         FilterChip(
                             selected = selectedProject == projId,
                             onClick = { selectedProject = if (selectedProject == projId) "" else projId },
-                            label = { Text("$shortLabel (${groupItems.size})") },
+                            label = { Text("$displayName (${groupItems.size})") },
                         )
                     }
                 }
@@ -184,6 +187,7 @@ fun SessionsScreen(
                 items(visibleConversations, key = { it.id }) { item ->
                     ConversationCard(
                         item = item,
+                        onOpen = { onOpenConversation(item) },
                         onSpeak = {
                             val stateWord = item.runState.removePrefix("RUN_STATE_").lowercase()
                             onSpeakText("${item.title}. Status: $stateWord. ${item.summary}")
@@ -278,6 +282,7 @@ fun SessionsScreen(
 @Composable
 private fun ConversationCard(
     item: ConversationEntity,
+    onOpen: () -> Unit,
     onSpeak: () -> Unit,
     onTogglePin: () -> Unit,
     onToggleStar: () -> Unit,
@@ -290,7 +295,9 @@ private fun ConversationCard(
         else -> Triple(StatusGrayBg, StatusGray, "Idle")
     }
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onOpen),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, CardBorder),
         shape = RoundedCornerShape(12.dp),
@@ -326,10 +333,11 @@ private fun ConversationCard(
                 )
             }
 
-            if (item.projectId.isNotBlank()) {
+            if (item.projectId.isNotBlank() || item.projectName.isNotBlank()) {
+                val badgeText = item.projectName.ifBlank { "Project ${item.projectId.take(6)}" }
                 Surface(color = StatusGrayBg, shape = RoundedCornerShape(6.dp)) {
                     Text(
-                        text = "Project ${item.projectId.take(6)}",
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall,
                         color = StatusGray,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),

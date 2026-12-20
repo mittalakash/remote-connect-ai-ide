@@ -79,3 +79,33 @@ def test_antigravity_live_pagination(monkeypatch) -> None:
     assert res["mode"] == "live"
     assert len(calls) == 2
     assert calls[1][1]["pageToken"] == "p2"
+
+
+def test_project_names_and_transcript_reader(tmp_path: Path) -> None:
+    import json
+    from agent.providers.antigravity import load_project_names, read_transcript_messages
+
+    proj_dir = tmp_path / "projects"
+    proj_dir.mkdir()
+    (proj_dir / "abc-123.json").write_text(json.dumps({"name": "WellnessERP"}), encoding="utf-8")
+    assert load_project_names(proj_dir) == {"abc-123": "WellnessERP"}
+
+    log_dir = tmp_path / "brain" / "conv-1" / ".system_generated" / "logs"
+    log_dir.mkdir(parents=True)
+    lines = [
+        json.dumps({"type": "USER_INPUT", "created_at": "t1", "content": "<USER_REQUEST>\nHello PC\n</USER_REQUEST>"}),
+        json.dumps({"type": "PLANNER_RESPONSE", "created_at": "t2", "content": "Hi! Running your task."}),
+        json.dumps({"type": "GENERIC", "created_at": "t3", "content": "internal noise"}),
+    ]
+    (log_dir / "transcript.jsonl").write_text("\n".join(lines), encoding="utf-8")
+    msgs = read_transcript_messages("conv-1", brain_dir=tmp_path / "brain")
+    assert msgs == [
+        {"role": "user", "text": "Hello PC", "createdAt": "t1"},
+        {"role": "assistant", "text": "Hi! Running your task.", "createdAt": "t2"},
+    ]
+
+    try:
+        read_transcript_messages("../evil", brain_dir=tmp_path / "brain")
+        raise AssertionError("Expected ValueError for unsafe conversationId")
+    except ValueError:
+        pass

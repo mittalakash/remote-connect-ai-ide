@@ -42,6 +42,12 @@ data class HistoryEntry(
     val createdAt: String,
 )
 
+data class ChatMessage(
+    val role: String,
+    val text: String,
+    val createdAt: String,
+)
+
 class RelayApiClient {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val gson = Gson()
@@ -213,6 +219,30 @@ class RelayApiClient {
         return arr.mapNotNull { parseConversation(deviceId, it.asJsonObject) }
     }
 
+    suspend fun getConversationTranscript(
+        baseUrl: String,
+        deviceId: String,
+        conversationId: String,
+        limit: Int = 80,
+    ): List<ChatMessage> {
+        val payload = JsonObject().apply {
+            addProperty("conversationId", conversationId)
+            addProperty("limit", limit)
+        }
+        val data = callRpc(baseUrl, deviceId, "antigravity", "GetConversationTranscript", payload)
+        val arr = data.getAsJsonArray("messages") ?: JsonArray()
+        return arr.mapNotNull { el ->
+            val o = el.asJsonObject
+            val text = o.get("text")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+            if (text.isBlank()) return@mapNotNull null
+            ChatMessage(
+                role = o.get("role")?.asString ?: "assistant",
+                text = text,
+                createdAt = o.get("createdAt")?.asString.orEmpty(),
+            )
+        }
+    }
+
     suspend fun fetchHistory(baseUrl: String, accountEmail: String): List<HistoryEntry> =
         withContext(Dispatchers.IO) {
             val url = "${baseUrl.trimEnd('/')}/api/history?accountEmail=${enc(accountEmail)}&limit=60"
@@ -314,10 +344,12 @@ class RelayApiClient {
         val title = ann.get("title")?.asString?.takeIf { it.isNotBlank() }
             ?: summary.take(48).ifBlank { "Conversation" }
         val projectId = meta.get("projectId")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+        val projectName = meta.get("projectName")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
         return ConversationEntity(
             id = id,
             deviceId = deviceId,
             projectId = projectId,
+            projectName = projectName,
             title = title,
             summary = summary,
             runState = state.get("runState")?.asString ?: "RUN_STATE_IDLE",

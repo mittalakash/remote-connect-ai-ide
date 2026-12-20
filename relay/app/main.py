@@ -28,6 +28,7 @@ ALLOWED_METHODS: dict[str, set[str]] = {
     "antigravity": {
         "ListConversations",
         "GetConversation",
+        "GetConversationTranscript",
         "CreateConversation",
         "UpdateConversation",
         "DeleteConversation",

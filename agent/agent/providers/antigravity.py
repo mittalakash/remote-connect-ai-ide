@@ -1,24 +1,101 @@
 from __future__ import annotations
 
+import json
 import os
+import re
 import secrets
 import time
+from pathlib import Path
 from typing import Any
 
 import httpx
 
 from .base import AgentProvider
 
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{4,80}$")
+_USER_REQ_RE = re.compile(r"<USER_REQUEST>\s*(.*?)\s*</USER_REQUEST>", re.DOTALL)
+
 
 def _utc_now_iso() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+def _extract_user_text(raw_content: str) -> str:
+    match = _USER_REQ_RE.search(raw_content)
+    text = match.group(1) if match else raw_content
+    return text.strip()
+
+
+def load_project_names(projects_dir: Path | None = None) -> dict[str, str]:
+    """Reads only project display names from ~/.gemini/config/projects/*.json."""
+    target = projects_dir or (Path.home() / ".gemini" / "config" / "projects")
+    names: dict[str, str] = {}
+    if not target.is_dir():
+        return names
+    try:
+        for entry in target.glob("*.json"):
+            try:
+                data = json.loads(entry.read_text(encoding="utf-8"))
+                name = str(data.get("name") or data.get("displayName") or data.get("title") or "").strip()
+                if name:
+                    names[entry.stem] = name
+            except Exception:  # noqa: BLE001
+                continue
+    except Exception:  # noqa: BLE001
+        pass
+    return names
+
+
+def read_transcript_messages(
+    conversation_id: str,
+    brain_dir: Path | None = None,
+    limit: int = 80,
+) -> list[dict[str, str]]:
+    """
+    Reads clean user/assistant messages from the user's local Antigravity
+    transcript.jsonl for the given conversation ID.
+    """
+    if not _SAFE_ID_RE.match(conversation_id):
+        raise ValueError("Invalid conversation ID")
+    base = brain_dir or (Path.home() / ".gemini" / "antigravity" / "brain")
+    transcript_path = base / conversation_id / ".system_generated" / "logs" / "transcript.jsonl"
+    if not transcript_path.is_file():
+        return []
+    messages: list[dict[str, str]] = []
+    safe_limit = max(1, min(150, int(limit)))
+    try:
+        with transcript_path.open("r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    item = json.loads(line)
+                except ValueError:
+                    continue
+                kind = item.get("type")
+                created_at = str(item.get("created_at") or "")
+                content = str(item.get("content") or "").strip()
+                if not content:
+                    continue
+                if kind == "USER_INPUT":
+                    clean = _extract_user_text(content)
+                    if clean:
+                        messages.append({"role": "user", "text": clean, "createdAt": created_at})
+                elif kind == "PLANNER_RESPONSE":
+                    messages.append({"role": "assistant", "text": content, "createdAt": created_at})
+    except Exception:  # noqa: BLE001
+        return []
+    return messages[-safe_limit:]
 
 
 class AntigravityProvider(AgentProvider):
     """
     Supports two modes:
     - 'live': Calls Antigravity's documented ConversationService Connect HTTP+JSON API
-      using ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN.
+      using ANTIGRAVITY_LS_ADDRESS and ANTIGRAVITY_CSRF_TOKEN, enriches project names
+      from ~/.gemini/config/projects/*.json, and reads conversation transcripts from
+      ~/.gemini/antigravity/brain/<id>/.system_generated/logs/transcript.jsonl.
     - 'mock': Local in-memory demo conversations for testing the full Android -> Relay -> Agent loop.
     """
 
@@ -31,7 +108,12 @@ class AntigravityProvider(AgentProvider):
         self._mock_conversations: list[dict[str, Any]] = [
             {
                 "id": "conv_demo_1",
-                "metadata": {"createTime": _utc_now_iso(), "tags": ["mobile", "api"]},
+                "metadata": {
+                    "createTime": _utc_now_iso(),
+                    "projectId": "demo-proj-1",
+                    "projectName": "RemoteConnectDemo",
+                    "tags": ["mobile", "api"],
+                },
                 "annotations": {
                     "title": "Build Remote Connect Android UI",
                     "pinned": True,
@@ -47,7 +129,12 @@ class AntigravityProvider(AgentProvider):
             },
             {
                 "id": "conv_demo_2",
-                "metadata": {"createTime": _utc_now_iso(), "tags": ["backend"]},
+                "metadata": {
+                    "createTime": _utc_now_iso(),
+                    "projectId": "demo-proj-1",
+                    "projectName": "RemoteConnectDemo",
+                    "tags": ["backend"],
+                },
                 "annotations": {
                     "title": "Optimize SQLite WAL heartbeats",
                     "pinned": False,
@@ -100,8 +187,32 @@ class AntigravityProvider(AgentProvider):
                 )
             if method == "ListConversations" and payload.get("fetchAll"):
                 return await self._list_all_live(payload)
-            return await self._call_live(method, payload)
+            if method == "GetConversationTranscript":
+                cid = str(payload.get("conversationId") or "").strip()
+                limit = int(payload.get("limit") or 80)
+                messages = read_transcript_messages(cid, limit=limit)
+                return {"conversationId": cid, "messages": messages}
+            result = await self._call_live(method, payload)
+            if method == "ListConversations":
+                self._enrich_projects(result.get("conversations") or [])
+            elif method == "GetConversation" and isinstance(result, dict):
+                self._enrich_projects([result.get("conversation") or result])
+            return result
         return self._handle_mock(method, payload)
+
+    @staticmethod
+    def _enrich_projects(conversations: list[dict[str, Any]]) -> None:
+        names = load_project_names()
+        for conv in conversations:
+            if not isinstance(conv, dict):
+                continue
+            meta = conv.setdefault("metadata", {})
+            pid = str(meta.get("projectId") or "").strip()
+            if pid and not meta.get("projectName"):
+                if pid in names:
+                    meta["projectName"] = names[pid]
+                elif pid == "outside-of-project":
+                    meta["projectName"] = "General"
 
     async def _list_all_live(self, payload: dict[str, Any]) -> dict[str, Any]:
         base_payload = {k: v for k, v in payload.items() if k not in ("fetchAll", "pageToken")}
@@ -109,7 +220,7 @@ class AntigravityProvider(AgentProvider):
         all_items: list[dict[str, Any]] = []
         seen_ids: set[str] = set()
         page_token: str | None = None
-        for _ in range(5):  # cap at 500 conversations to stay fast and bandwidth-friendly
+        for _ in range(5):  # cap at 500 conversations
             req_body = dict(base_payload)
             if page_token:
                 req_body["pageToken"] = page_token
@@ -123,6 +234,7 @@ class AntigravityProvider(AgentProvider):
             if not next_token:
                 break
             page_token = next_token
+        self._enrich_projects(all_items)
         return {"conversations": all_items, "nextPageToken": "", "mode": "live"}
 
     async def _call_live(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
@@ -145,7 +257,7 @@ class AntigravityProvider(AgentProvider):
                 for c in self._mock_conversations
                 if include_archived or not (c.get("annotations") or {}).get("archived", False)
             ]
-            return {"conversations": items, "nextPageToken": ""}
+            return {"conversations": items, "nextPageToken": "", "mode": "mock"}
 
         if method == "GetConversation":
             cid = payload.get("conversationId")
@@ -153,6 +265,16 @@ class AntigravityProvider(AgentProvider):
                 if c["id"] == cid:
                     return {"conversation": c}
             raise ValueError(f"Conversation not found: {cid}")
+
+        if method == "GetConversationTranscript":
+            cid = str(payload.get("conversationId") or "")
+            return {
+                "conversationId": cid,
+                "messages": [
+                    {"role": "user", "text": "Demo mode: start the sidecar for live transcripts.", "createdAt": _utc_now_iso()},
+                    {"role": "assistant", "text": "Once running in live mode, real chat messages appear here.", "createdAt": _utc_now_iso()},
+                ],
+            }
 
         if method == "CreateConversation":
             cid = f"conv_{secrets.token_hex(4)}"
@@ -168,6 +290,8 @@ class AntigravityProvider(AgentProvider):
                 "id": cid,
                 "metadata": {
                     "createTime": now,
+                    "projectId": str(payload.get("projectId") or ""),
+                    "projectName": "RemoteConnectDemo",
                     "tags": list(payload.get("tags") or []),
                 },
                 "annotations": {

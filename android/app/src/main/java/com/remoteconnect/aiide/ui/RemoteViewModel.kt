@@ -12,6 +12,7 @@ import com.remoteconnect.aiide.data.local.DeviceEntity
 import com.remoteconnect.aiide.data.local.RemoteConnectDb
 import com.remoteconnect.aiide.data.remote.ChatMessage
 import com.remoteconnect.aiide.data.remote.HistoryEntry
+import com.remoteconnect.aiide.data.remote.ModelOption
 import com.remoteconnect.aiide.data.remote.PairingCodeResult
 import com.remoteconnect.aiide.data.remote.ProjectInfo
 import com.remoteconnect.aiide.data.remote.RelayApiClient
@@ -59,6 +60,22 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _projects = MutableStateFlow<List<ProjectInfo>>(emptyList())
     val projects: StateFlow<List<ProjectInfo>> = _projects.asStateFlow()
+
+    private val _models = MutableStateFlow<List<ModelOption>>(
+        listOf(
+            ModelOption("flash_lite", "Fast"),
+            ModelOption("flash", "Balanced"),
+            ModelOption("pro", "Pro"),
+        )
+    )
+    val models: StateFlow<List<ModelOption>> = _models.asStateFlow()
+
+    private val _selectedModelId = MutableStateFlow("flash")
+    val selectedModelId: StateFlow<String> = _selectedModelId.asStateFlow()
+
+    fun setSelectedModel(modelId: String) {
+        _selectedModelId.value = modelId
+    }
 
     private val _pairingCode = MutableStateFlow<PairingCodeResult?>(null)
     val pairingCode: StateFlow<PairingCodeResult?> = _pairingCode.asStateFlow()
@@ -172,6 +189,71 @@ class RemoteViewModel(app: Application) : AndroidViewModel(app) {
         if (device != null) {
             loadConversations(device)
             loadProjects(device)
+            loadModels(device)
+        }
+    }
+
+    fun loadModels(device: DeviceEntity) {
+        viewModelScope.launch {
+            runCatching {
+                val remote = api.listModels(_relayUrl.value, device.id)
+                if (remote.isNotEmpty()) {
+                    _models.value = remote
+                    if (remote.none { it.id == _selectedModelId.value }) {
+                        _selectedModelId.value = remote.first().id
+                    }
+                }
+            }
+        }
+    }
+
+    fun sendMessageToConversation(
+        conversation: ConversationEntity,
+        text: String,
+        inputMode: String,
+        onNewAssistantReply: (String) -> Unit = {},
+    ) {
+        val device = _selectedDevice.value ?: return
+        val clean = text.trim()
+        if (clean.isBlank()) return
+        val prevCount = _chatMessages.value.size
+        // Optimistic UI update so the user's message shows immediately
+        _chatMessages.value = _chatMessages.value + ChatMessage(role = "user", text = clean, createdAt = "")
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                api.sendMessage(
+                    baseUrl = _relayUrl.value,
+                    deviceId = device.id,
+                    conversationId = conversation.id,
+                    text = clean,
+                    modelId = _selectedModelId.value,
+                    inputMode = inputMode,
+                )
+                refreshHistory()
+                // Poll transcript a few times to pick up Antigravity's reply automatically
+                repeat(8) {
+                    kotlinx.coroutines.delay(3000)
+                    if (_selectedConversation.value?.id != conversation.id) return@launch
+                    val updated = api.getConversationTranscript(
+                        baseUrl = _relayUrl.value,
+                        deviceId = device.id,
+                        conversationId = conversation.id,
+                        limit = 80,
+                    )
+                    if (updated.isNotEmpty()) {
+                        _chatMessages.value = updated
+                        val latest = updated.lastOrNull()
+                        if (updated.size > prevCount + 1 && latest?.role == "assistant") {
+                            onNewAssistantReply(latest.text)
+                            return@launch
+                        }
+                    }
+                }
+            }.onFailure {
+                _statusBanner.value = "Could not send message: ${it.message}"
+            }
+            _isBusy.value = false
         }
     }
 

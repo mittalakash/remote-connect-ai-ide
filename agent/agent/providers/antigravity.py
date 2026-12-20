@@ -262,6 +262,10 @@ class AntigravityProvider(AgentProvider):
                     name=str(payload.get("name") or ""),
                     parent_dir=payload.get("parentDir"),
                 )
+            if method == "ListModels":
+                return await self._list_models_live()
+            if method == "SendMessage":
+                return await self._send_message_live(payload)
             result = await self._call_live(method, payload)
             if method == "ListConversations":
                 self._enrich_projects(result.get("conversations") or [])
@@ -306,6 +310,67 @@ class AntigravityProvider(AgentProvider):
             page_token = next_token
         self._enrich_projects(all_items)
         return {"conversations": all_items, "nextPageToken": "", "mode": "live"}
+
+    async def _call_ls(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
+        url = f"http://{self.ls_address}/exa.language_server_pb.LanguageServerService/{method}"
+        headers = {
+            "Content-Type": "application/json",
+            "Connect-Protocol-Version": "1",
+            "x-codeium-csrf-token": self.csrf_token,
+        }
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(url, headers=headers, json=payload)
+            resp.raise_for_status()
+            return resp.json() if resp.text.strip() else {}
+
+    async def _list_models_live(self) -> dict[str, Any]:
+        fallback = [
+            {"id": "flash_lite", "label": "Fast (flash_lite)"},
+            {"id": "flash", "label": "Balanced (flash)"},
+            {"id": "pro", "label": "Pro (pro)"},
+        ]
+        try:
+            st = await self._call_ls("GetUserStatus", {})
+            configs = (((st.get("userStatus") or {}).get("cascadeModelConfigData") or {}).get("clientModelConfigs")) or []
+            models: list[dict[str, str]] = []
+            for cfg in configs:
+                label = str(cfg.get("label") or "").strip()
+                m_obj = cfg.get("modelOrAlias") or {}
+                model_id = str(m_obj.get("model") or m_obj.get("alias") or "").strip()
+                if label and model_id:
+                    models.append({"id": model_id, "label": label})
+            return {"models": models or fallback}
+        except Exception:  # noqa: BLE001
+            return {"models": fallback}
+
+    async def _send_message_live(self, payload: dict[str, Any]) -> dict[str, Any]:
+        cid = str(payload.get("conversationId") or "").strip()
+        text = str(payload.get("text") or "").strip()
+        model_id = str(payload.get("model") or "").strip()
+        if not _SAFE_ID_RE.match(cid):
+            raise ValueError("Invalid conversation ID")
+        if not text:
+            raise ValueError("Message text cannot be empty")
+        req: dict[str, Any] = {
+            "cascadeId": cid,
+            "items": [{"text": text}],
+        }
+        if model_id:
+            req["cascadeConfig"] = {
+                "plannerConfig": {
+                    "requestedModel": {"model": model_id}
+                }
+            }
+        try:
+            await self._call_ls("SendUserCascadeMessage", req)
+        except httpx.HTTPStatusError as exc:
+            # Retry without cascadeConfig if the model enum format isn't accepted by this version
+            if model_id and exc.response is not None and exc.response.status_code == 400:
+                req.pop("cascadeConfig", None)
+                await self._call_ls("SendUserCascadeMessage", req)
+            else:
+                raise
+        return {"ok": True, "conversationId": cid}
 
     async def _call_live(self, method: str, payload: dict[str, Any]) -> dict[str, Any]:
         url = f"http://{self.ls_address}/product.v1.ConversationService/{method}"
@@ -363,6 +428,28 @@ class AntigravityProvider(AgentProvider):
                     {"role": "assistant", "text": "Once running in live mode, real chat messages appear here.", "createdAt": _utc_now_iso()},
                 ],
             }
+
+        if method == "ListModels":
+            return {
+                "models": [
+                    {"id": "flash_lite", "label": "Fast (flash_lite)"},
+                    {"id": "flash", "label": "Balanced (flash)"},
+                    {"id": "pro", "label": "Pro (pro)"},
+                ]
+            }
+
+        if method == "SendMessage":
+            cid = str(payload.get("conversationId") or "")
+            text = str(payload.get("text") or "").strip()
+            if not text:
+                raise ValueError("Message text cannot be empty")
+            for c in self._mock_conversations:
+                if c["id"] == cid:
+                    c.setdefault("state", {})["summary"] = text
+                    c["state"]["runState"] = "RUN_STATE_RUNNING"
+                    c["state"]["updateTime"] = _utc_now_iso()
+                    return {"ok": True, "conversationId": cid}
+            raise ValueError(f"Conversation not found: {cid}")
 
         if method == "CreateConversation":
             cid = f"conv_{secrets.token_hex(4)}"

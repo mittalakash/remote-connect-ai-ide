@@ -28,7 +28,7 @@ import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Sort
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Unarchive
@@ -186,7 +186,7 @@ fun SessionsScreen(
                 }
                 Box {
                     IconButton(onClick = { showGroupMenu = true }) {
-                        Icon(Icons.Default.Sort, contentDescription = "Group by", tint = StatusGray)
+                        Icon(Icons.AutoMirrored.Filled.Sort, contentDescription = "Group by", tint = StatusGray)
                     }
                     DropdownMenu(
                         expanded = showGroupMenu,

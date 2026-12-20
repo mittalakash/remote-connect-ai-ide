@@ -90,6 +90,8 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
     val selectedConversation by vm.selectedConversation.collectAsState()
     val chatMessages by vm.chatMessages.collectAsState()
     val projects by vm.projects.collectAsState()
+    val models by vm.models.collectAsState()
+    val selectedModelId by vm.selectedModelId.collectAsState()
     val conversations by vm.conversations.collectAsState()
     val history by vm.history.collectAsState()
     val wsConnected by vm.wsConnected.collectAsState()
@@ -269,6 +271,22 @@ private fun RemoteConnectApp(vm: RemoteViewModel = viewModel()) {
                 ChatDetailScreen(
                     conversation = activeConversation,
                     messages = chatMessages,
+                    models = models,
+                    selectedModelId = selectedModelId,
+                    online = activeDevice.online,
+                    isListening = isListening,
+                    voiceDraft = voiceDraft,
+                    autoSpeak = autoSpeak,
+                    onVoiceDraftConsumed = { voiceDraft = "" },
+                    onSelectModel = { vm.setSelectedModel(it) },
+                    onToggleAutoSpeak = { vm.setAutoSpeak(it) },
+                    onStartVoice = triggerVoiceInput,
+                    onStopVoice = { voice.stopListening() },
+                    onSendMessage = { text, inputMode ->
+                        vm.sendMessageToConversation(activeConversation, text, inputMode) { reply ->
+                            if (autoSpeak) voice.speak(reply)
+                        }
+                    },
                     onBack = { vm.openConversation(null) },
                     onRefresh = { vm.refreshTranscript(activeConversation) },
                     onSpeakText = { voice.speak(it) },

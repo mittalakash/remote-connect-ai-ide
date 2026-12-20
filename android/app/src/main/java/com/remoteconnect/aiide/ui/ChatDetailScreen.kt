@@ -2,6 +2,7 @@ package com.remoteconnect.aiide.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -17,17 +19,30 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,16 +51,39 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.remoteconnect.aiide.data.local.ConversationEntity
 import com.remoteconnect.aiide.data.remote.ChatMessage
+import com.remoteconnect.aiide.data.remote.ModelOption
 
 @Composable
 fun ChatDetailScreen(
     conversation: ConversationEntity,
     messages: List<ChatMessage>,
+    models: List<ModelOption>,
+    selectedModelId: String,
+    online: Boolean,
+    isListening: Boolean,
+    voiceDraft: String,
+    autoSpeak: Boolean,
+    onVoiceDraftConsumed: () -> Unit,
+    onSelectModel: (String) -> Unit,
+    onToggleAutoSpeak: (Boolean) -> Unit,
+    onStartVoice: () -> Unit,
+    onStopVoice: () -> Unit,
+    onSendMessage: (text: String, inputMode: String) -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onSpeakText: (String) -> Unit,
 ) {
     val listState = rememberLazyListState()
+    var draft by remember { mutableStateOf("") }
+    var lastInputMode by remember { mutableStateOf("text") }
+    var showModelMenu by remember { mutableStateOf(false) }
+
+    if (voiceDraft.isNotBlank()) {
+        draft = voiceDraft
+        lastInputMode = "voice"
+        onVoiceDraftConsumed()
+    }
+
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) {
             listState.scrollToItem(messages.lastIndex)
@@ -60,6 +98,7 @@ fun ChatDetailScreen(
     val projectLabel = conversation.projectName.ifBlank {
         if (conversation.projectId.isNotBlank()) "Project ${conversation.projectId.take(6)}" else "General"
     }
+    val activeModelLabel = models.find { it.id == selectedModelId }?.label ?: "Model"
 
     Column(modifier = Modifier.fillMaxSize()) {
         Surface(color = Color.White, shadowElevation = 1.dp) {
@@ -186,7 +225,115 @@ fun ChatDetailScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(14.dp)) }
+            item { Spacer(Modifier.height(10.dp)) }
+        }
+
+        // Bottom Voice + Model Selector + Reply Composer Bar
+        Surface(color = Color.White, shadowElevation = 6.dp) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box {
+                        FilterChip(
+                            selected = true,
+                            onClick = { showModelMenu = true },
+                            label = {
+                                Text(
+                                    text = activeModelLabel,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            trailingIcon = {
+                                Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                            },
+                        )
+                        DropdownMenu(
+                            expanded = showModelMenu,
+                            onDismissRequest = { showModelMenu = false },
+                            modifier = Modifier.width(260.dp),
+                        ) {
+                            models.forEach { m ->
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = m.label,
+                                            fontWeight = if (m.id == selectedModelId) FontWeight.Bold else FontWeight.Normal,
+                                            color = if (m.id == selectedModelId) BrandBlue else Color(0xFF202124),
+                                        )
+                                    },
+                                    onClick = {
+                                        onSelectModel(m.id)
+                                        showModelMenu = false
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    FilterChip(
+                        selected = autoSpeak,
+                        onClick = { onToggleAutoSpeak(!autoSpeak) },
+                        label = { Text(if (isListening) "Listening..." else if (autoSpeak) "Voice reply ON" else "Voice reply OFF") },
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    IconButton(
+                        onClick = { if (isListening) onStopVoice() else onStartVoice() },
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = if (isListening) Color(0xFFFCE8E6) else StatusGrayBg,
+                            contentColor = if (isListening) Color(0xFFC5221F) else BrandBlue,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
+                            contentDescription = if (isListening) "Stop voice input" else "Speak message",
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = {
+                            draft = it
+                            lastInputMode = "text"
+                        },
+                        placeholder = { Text("Reply or speak...") },
+                        modifier = Modifier.weight(1f),
+                        maxLines = 3,
+                        shape = RoundedCornerShape(24.dp),
+                    )
+
+                    IconButton(
+                        enabled = online && draft.isNotBlank(),
+                        onClick = {
+                            val text = draft.trim()
+                            draft = ""
+                            onSendMessage(text, lastInputMode)
+                            lastInputMode = "text"
+                        },
+                        colors = IconButtonDefaults.iconButtonColors(
+                            containerColor = BrandBlue,
+                            contentColor = Color.White,
+                            disabledContainerColor = StatusGrayBg,
+                            disabledContentColor = StatusGray,
+                        ),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Send")
+                    }
+                }
+            }
         }
     }
 }

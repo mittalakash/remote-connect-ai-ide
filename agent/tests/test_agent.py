@@ -135,3 +135,39 @@ def test_create_workspace_folder_safety(tmp_path: Path) -> None:
     assert len(items) == 1
     assert items[0]["name"] == "Alpha"
     assert items[0]["folderPath"] == "c:/Work/Alpha"
+
+
+def test_list_models_and_send_message_live(monkeypatch) -> None:
+    provider = AntigravityProvider(mode="live")
+    provider.ls_address = "localhost:12345"
+    provider.csrf_token = "tok"
+    sent = []
+
+    async def fake_ls(method: str, payload: dict) -> dict:
+        if method == "GetUserStatus":
+            return {
+                "userStatus": {
+                    "cascadeModelConfigData": {
+                        "clientModelConfigs": [
+                            {"label": "Gemini Helium (High)", "modelOrAlias": {"model": "MODEL_PLACEHOLDER_M556"}}
+                        ]
+                    }
+                }
+            }
+        sent.append((method, payload))
+        return {}
+
+    monkeypatch.setattr(provider, "_call_ls", fake_ls)
+    models = asyncio.run(provider.handle_rpc("ListModels", {}))
+    assert models["models"] == [{"id": "MODEL_PLACEHOLDER_M556", "label": "Gemini Helium (High)"}]
+
+    res = asyncio.run(
+        provider.handle_rpc(
+            "SendMessage",
+            {"conversationId": "d04a1cbc-bacd-4823-be04-7bcbf950fdec", "text": "Check build", "model": "MODEL_PLACEHOLDER_M556"},
+        )
+    )
+    assert res["ok"] is True
+    assert sent[0][0] == "SendUserCascadeMessage"
+    assert sent[0][1]["cascadeId"] == "d04a1cbc-bacd-4823-be04-7bcbf950fdec"
+    assert sent[0][1]["items"] == [{"text": "Check build"}]

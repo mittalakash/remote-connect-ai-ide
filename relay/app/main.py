@@ -34,6 +34,8 @@ ALLOWED_METHODS: dict[str, set[str]] = {
         "DeleteConversation",
         "ListProjects",
         "CreateProjectFolder",
+        "ListModels",
+        "SendMessage",
     },
     "claude": {"GetStatus", "ListSessions", "CreatePrompt"},
     "vscode": {"GetStatus", "ListWorkspaces"},
@@ -237,14 +239,14 @@ async def device_rpc(
         timeout_seconds=settings.rpc_timeout_seconds,
     )
 
-    if body.method in ("CreateConversation", "CreatePrompt", "UpdateConversation", "DeleteConversation"):
+    if body.method in ("CreateConversation", "CreatePrompt", "SendMessage", "UpdateConversation", "DeleteConversation"):
         prompt_text = None
         if body.method == "CreateConversation":
             items = body.payload.get("prompt") or []
             if items and isinstance(items, list) and isinstance(items[0], dict):
                 prompt_text = items[0].get("text")
-        elif body.method == "CreatePrompt":
-            prompt_text = body.payload.get("prompt")
+        elif body.method in ("CreatePrompt", "SendMessage"):
+            prompt_text = body.payload.get("prompt") or body.payload.get("text")
         summary = None
         if res.get("ok"):
             conv = (res.get("data") or {}).get("conversation") or {}

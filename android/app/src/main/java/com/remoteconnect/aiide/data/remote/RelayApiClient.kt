@@ -60,6 +60,11 @@ data class CreateProjectResult(
     val note: String,
 )
 
+data class ModelOption(
+    val id: String,
+    val label: String,
+)
+
 class RelayApiClient {
     private val jsonType = "application/json; charset=utf-8".toMediaType()
     private val gson = Gson()
@@ -286,6 +291,33 @@ class RelayApiClient {
             folderPath = data.get("folderPath")?.asString.orEmpty(),
             note = data.get("note")?.asString.orEmpty(),
         )
+    }
+
+    suspend fun listModels(baseUrl: String, deviceId: String): List<ModelOption> {
+        val data = callRpc(baseUrl, deviceId, "antigravity", "ListModels", JsonObject())
+        val arr = data.getAsJsonArray("models") ?: JsonArray()
+        return arr.mapNotNull { el ->
+            val o = el.asJsonObject
+            val id = o.get("id")?.asString ?: return@mapNotNull null
+            val label = o.get("label")?.asString ?: id
+            ModelOption(id = id, label = label)
+        }
+    }
+
+    suspend fun sendMessage(
+        baseUrl: String,
+        deviceId: String,
+        conversationId: String,
+        text: String,
+        modelId: String,
+        inputMode: String,
+    ) {
+        val payload = JsonObject().apply {
+            addProperty("conversationId", conversationId)
+            addProperty("text", text.trim())
+            if (modelId.isNotBlank()) addProperty("model", modelId)
+        }
+        callRpc(baseUrl, deviceId, "antigravity", "SendMessage", payload, inputMode = inputMode)
     }
 
     suspend fun fetchHistory(baseUrl: String, accountEmail: String): List<HistoryEntry> =

@@ -1,0 +1,385 @@
+package com.remoteconnect.aiide.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.remoteconnect.aiide.data.local.AccountEntity
+import com.remoteconnect.aiide.data.local.AppPrefs
+import com.remoteconnect.aiide.data.local.ConversationEntity
+import com.remoteconnect.aiide.data.local.DeviceEntity
+import com.remoteconnect.aiide.data.local.RemoteConnectDb
+import com.remoteconnect.aiide.data.remote.HistoryEntry
+import com.remoteconnect.aiide.data.remote.PairingCodeResult
+import com.remoteconnect.aiide.data.remote.RelayApiClient
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import okhttp3.WebSocket
+
+class RemoteViewModel(app: Application) : AndroidViewModel(app) {
+    private val dao = RemoteConnectDb.getInstance(app).dao()
+    private val api = RelayApiClient()
+    val prefs = AppPrefs(app)
+
+    val accounts: StateFlow<List<AccountEntity>> = dao.observeAccounts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _activeEmail = MutableStateFlow(prefs.activeAccountEmail ?: "")
+    val activeEmail: StateFlow<String> = _activeEmail.asStateFlow()
+
+    private val _relayUrl = MutableStateFlow(prefs.relayUrl)
+    val relayUrl: StateFlow<String> = _relayUrl.asStateFlow()
+
+    private val _onlyRunning = MutableStateFlow(prefs.onlyRunningFilter)
+    val onlyRunning: StateFlow<Boolean> = _onlyRunning.asStateFlow()
+
+    private val _autoSpeak = MutableStateFlow(prefs.autoSpeakReplies)
+    val autoSpeak: StateFlow<Boolean> = _autoSpeak.asStateFlow()
+
+    private val _wsConnected = MutableStateFlow(false)
+    val wsConnected: StateFlow<Boolean> = _wsConnected.asStateFlow()
+
+    private val _selectedDevice = MutableStateFlow<DeviceEntity?>(null)
+    val selectedDevice: StateFlow<DeviceEntity?> = _selectedDevice.asStateFlow()
+
+    private val _pairingCode = MutableStateFlow<PairingCodeResult?>(null)
+    val pairingCode: StateFlow<PairingCodeResult?> = _pairingCode.asStateFlow()
+
+    private val _history = MutableStateFlow<List<HistoryEntry>>(emptyList())
+    val history: StateFlow<List<HistoryEntry>> = _history.asStateFlow()
+
+    private val _statusBanner = MutableStateFlow<String?>(null)
+    val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _includeArchived = MutableStateFlow(false)
+    val includeArchived: StateFlow<Boolean> = _includeArchived.asStateFlow()
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val devices: StateFlow<List<DeviceEntity>> = _activeEmail
+        .flatMapLatest { email ->
+            if (email.isBlank()) flowOf(emptyList()) else dao.observeDevices(email)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val conversations: StateFlow<List<ConversationEntity>> = _selectedDevice
+        .flatMapLatest { dev ->
+            if (dev == null) flowOf(emptyList()) else dao.observeConversations(dev.id)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var presenceSocket: WebSocket? = null
+
+    init {
+        refreshAll()
+    }
+
+    fun clearBanner() {
+        _statusBanner.value = null
+    }
+
+    fun reconnect() {
+        refreshAll()
+    }
+
+    private suspend fun syncServerConfig(): Boolean {
+        val current = _relayUrl.value
+        val result = runCatching { api.fetchRemoteConfig(current) }
+            .recoverCatching {
+                if (current != AppPrefs.BOOTSTRAP_RELAY_URL) {
+                    api.fetchRemoteConfig(AppPrefs.BOOTSTRAP_RELAY_URL).also {
+                        prefs.relayUrl = AppPrefs.BOOTSTRAP_RELAY_URL
+                        _relayUrl.value = AppPrefs.BOOTSTRAP_RELAY_URL
+                    }
+                } else {
+                    throw it
+                }
+            }
+        val cfg = result.getOrNull() ?: return false
+        val newUrl = cfg.relayUrl.trimEnd('/')
+        if (newUrl.startsWith("https://") && newUrl != _relayUrl.value) {
+            prefs.relayUrl = newUrl
+            _relayUrl.value = newUrl
+        }
+        if (cfg.announcement.isNotBlank()) {
+            _statusBanner.value = cfg.announcement
+        }
+        return true
+    }
+
+    fun setOnlyRunningFilter(enabled: Boolean) {
+        prefs.onlyRunningFilter = enabled
+        _onlyRunning.value = enabled
+    }
+
+    fun setAutoSpeak(enabled: Boolean) {
+        prefs.autoSpeakReplies = enabled
+        _autoSpeak.value = enabled
+    }
+
+    fun setIncludeArchived(enabled: Boolean) {
+        _includeArchived.value = enabled
+        _selectedDevice.value?.let { loadConversations(it) }
+    }
+
+    fun addOrSwitchAccount(email: String, displayName: String? = null) {
+        val clean = email.trim().lowercase()
+        if (!clean.contains("@")) {
+            _statusBanner.value = "Please enter a valid Google email address"
+            return
+        }
+        val label = displayName?.takeIf { it.isNotBlank() } ?: clean.substringBefore("@")
+        viewModelScope.launch {
+            dao.upsertAccount(AccountEntity(email = clean, displayName = label))
+            prefs.activeAccountEmail = clean
+            _activeEmail.value = clean
+            _selectedDevice.value = null
+            _pairingCode.value = null
+            runCatching { api.upsertAccount(_relayUrl.value, clean, label) }
+                .onFailure { _statusBanner.value = "Saved locally; relay unreachable (${it.message})" }
+            reconnectPresence()
+            refreshDevices()
+            refreshHistory()
+        }
+    }
+
+    fun selectDevice(device: DeviceEntity?) {
+        _selectedDevice.value = device
+        if (device != null) {
+            loadConversations(device)
+        }
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            val reachable = syncServerConfig()
+            if (!reachable) {
+                _statusBanner.value = "Unable to reach service — showing cached data"
+            } else {
+                runCatching {
+                    val remoteAccounts = api.fetchAccounts(_relayUrl.value)
+                    if (remoteAccounts.isNotEmpty()) {
+                        dao.upsertAccounts(remoteAccounts)
+                        if (_activeEmail.value.isBlank()) {
+                            val first = remoteAccounts.first().email
+                            prefs.activeAccountEmail = first
+                            _activeEmail.value = first
+                        }
+                    }
+                }.onFailure {
+                    _statusBanner.value = "Service temporarily unavailable — showing cached data"
+                }
+            }
+            reconnectPresence()
+            refreshDevices()
+            refreshHistory()
+            _isBusy.value = false
+        }
+    }
+
+    fun refreshDevices() {
+        val email = _activeEmail.value
+        if (email.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val remote = api.fetchDevices(_relayUrl.value, email)
+                dao.clearDevicesForAccount(email)
+                dao.upsertDevices(remote)
+                _selectedDevice.value?.let { sel ->
+                    _selectedDevice.value = remote.find { it.id == sel.id } ?: sel
+                }
+            }.onFailure {
+                _statusBanner.value = "Could not refresh devices: ${it.message}"
+            }
+        }
+    }
+
+    fun generatePairingCode() {
+        val email = _activeEmail.value
+        if (email.isBlank()) {
+            _statusBanner.value = "Add or pick a Google account first"
+            return
+        }
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                _pairingCode.value = api.createPairingCode(_relayUrl.value, email)
+            }.onFailure {
+                _statusBanner.value = "Failed to generate pairing code: ${it.message}"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun renameDevice(deviceId: String, newName: String) {
+        if (newName.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                val updated = api.renameDevice(_relayUrl.value, deviceId, newName.trim())
+                dao.upsertDevice(updated)
+                if (_selectedDevice.value?.id == deviceId) {
+                    _selectedDevice.value = updated
+                }
+            }.onFailure {
+                _statusBanner.value = "Rename failed: ${it.message}"
+            }
+        }
+    }
+
+    fun deleteDevice(deviceId: String) {
+        viewModelScope.launch {
+            runCatching {
+                api.deleteDevice(_relayUrl.value, deviceId)
+                dao.deleteDevice(deviceId)
+                if (_selectedDevice.value?.id == deviceId) _selectedDevice.value = null
+            }.onFailure {
+                _statusBanner.value = "Remove failed: ${it.message}"
+            }
+        }
+    }
+
+    fun loadConversations(device: DeviceEntity) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                val items = api.listConversations(_relayUrl.value, device.id, _includeArchived.value)
+                dao.clearConversationsForDevice(device.id)
+                dao.upsertConversations(items)
+            }.onFailure {
+                _statusBanner.value = "Could not load sessions: ${it.message}"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun createConversation(
+        title: String,
+        prompt: String,
+        model: String,
+        inputMode: String,
+        onCreatedSummary: (String) -> Unit = {},
+    ) {
+        val device = _selectedDevice.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            runCatching {
+                val payload = JsonObject().apply {
+                    if (title.isNotBlank()) addProperty("title", title.trim())
+                    addProperty("model", model)
+                    if (prompt.isNotBlank()) {
+                        add("prompt", JsonArray().apply {
+                            add(JsonObject().apply { addProperty("text", prompt.trim()) })
+                        })
+                    }
+                }
+                val data = api.callRpc(
+                    _relayUrl.value,
+                    device.id,
+                    "antigravity",
+                    "CreateConversation",
+                    payload,
+                    inputMode = inputMode,
+                )
+                val conv = data.getAsJsonObject("conversation")?.let { api.parseConversation(device.id, it) }
+                loadConversations(device)
+                refreshHistory()
+                conv?.let { onCreatedSummary("Started ${it.title} on ${device.displayName}") }
+            }.onFailure {
+                _statusBanner.value = "Create failed: ${it.message}"
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun toggleConversationFlag(item: ConversationEntity, field: String, value: Boolean) {
+        val device = _selectedDevice.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val payload = JsonObject().apply {
+                    addProperty("conversationId", item.id)
+                    add("annotations", JsonObject().apply { addProperty(field, value) })
+                }
+                api.callRpc(_relayUrl.value, device.id, "antigravity", "UpdateConversation", payload)
+                loadConversations(device)
+            }.onFailure {
+                _statusBanner.value = "Update failed: ${it.message}"
+            }
+        }
+    }
+
+    fun deleteConversation(item: ConversationEntity) {
+        val device = _selectedDevice.value ?: return
+        viewModelScope.launch {
+            runCatching {
+                val payload = JsonObject().apply { addProperty("conversationId", item.id) }
+                api.callRpc(_relayUrl.value, device.id, "antigravity", "DeleteConversation", payload)
+                dao.deleteConversation(item.id)
+            }.onFailure {
+                _statusBanner.value = "Delete failed: ${it.message}"
+            }
+        }
+    }
+
+    fun refreshHistory() {
+        val email = _activeEmail.value
+        if (email.isBlank()) return
+        viewModelScope.launch {
+            runCatching {
+                _history.value = api.fetchHistory(_relayUrl.value, email)
+            }
+        }
+    }
+
+    private fun reconnectPresence() {
+        presenceSocket?.cancel()
+        presenceSocket = null
+        val email = _activeEmail.value
+        if (email.isBlank()) {
+            _wsConnected.value = false
+            return
+        }
+        presenceSocket = api.openPresenceSocket(
+            baseUrl = _relayUrl.value,
+            accountEmail = email,
+            onSnapshot = { list ->
+                viewModelScope.launch {
+                    dao.clearDevicesForAccount(email)
+                    dao.upsertDevices(list)
+                }
+            },
+            onDeviceUpdate = { dev ->
+                viewModelScope.launch {
+                    dao.upsertDevice(dev)
+                    if (_selectedDevice.value?.id == dev.id) {
+                        _selectedDevice.value = dev
+                    }
+                }
+            },
+            onDeviceDeleted = { devId ->
+                viewModelScope.launch {
+                    dao.deleteDevice(devId)
+                    if (_selectedDevice.value?.id == devId) _selectedDevice.value = null
+                }
+            },
+            onConnectionChanged = { connected ->
+                _wsConnected.value = connected
+            },
+        )
+    }
+
+    override fun onCleared() {
+        presenceSocket?.cancel()
+        super.onCleared()
+    }
+}

@@ -1,0 +1,31 @@
+# Project-local toolchain and caches
+.tools/
+data/*.db
+data/*.db-wal
+data/*.db-shm
+relay/data/
+.env
+agent/.agent_config.json
+agent/build/
+agent/dist/
+agent/*.spec
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Android / Gradle
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# IDE
+.vscode/
+.idea/

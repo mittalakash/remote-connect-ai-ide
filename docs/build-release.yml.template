@@ -1,0 +1,72 @@
+name: Build & Publish Releases
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-agent:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agent/requirements.txt pyinstaller
+      - name: Build RemoteConnectAgent-Windows.exe
+        working-directory: agent
+        run: |
+          pyinstaller --onefile --name RemoteConnectAgent-Windows --console launcher_entry.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RemoteConnectAgent-Windows
+          path: agent/dist/RemoteConnectAgent-Windows.exe
+
+  build-macos-agent:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r agent/requirements.txt pyinstaller
+      - name: Build RemoteConnectAgent-macOS
+        working-directory: agent
+        run: |
+          pyinstaller --onefile --name RemoteConnectAgent-macOS launcher_entry.py
+          cd dist
+          chmod +x RemoteConnectAgent-macOS
+          zip -r RemoteConnectAgent-macOS.zip RemoteConnectAgent-macOS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RemoteConnectAgent-macOS
+          path: agent/dist/RemoteConnectAgent-macOS.zip
+
+  publish-release:
+    needs: [build-windows-agent, build-macos-agent]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publish files to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" >/dev/null 2>&1 || gh release create "${GITHUB_REF_NAME}" --title "Remote Connect AI IDE ${GITHUB_REF_NAME}" --generate-notes
+          gh release upload "${GITHUB_REF_NAME}" \
+            artifacts/RemoteConnectAgent-Windows/RemoteConnectAgent-Windows.exe \
+            artifacts/RemoteConnectAgent-macOS/RemoteConnectAgent-macOS.zip \
+            --clobber

@@ -74,10 +74,23 @@ async def pair_with_relay(
         "deviceToken": data["deviceToken"],
         "accountEmail": data["accountEmail"],
         "displayName": data["displayName"],
+        "pairingCode": code.strip(),
         "mode": mode,
     }
     save_config(cfg, config_path)
     return cfg
+
+
+async def unpair_with_relay(server_url: str, device_id: str, config_path: Path = DEFAULT_CONFIG_PATH) -> None:
+    """Removes the device from the relay server and deletes the local config file."""
+    url = server_url.rstrip("/") + f"/api/devices/{device_id}"
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            await client.delete(url)
+    except Exception:  # noqa: BLE001
+        pass
+    if config_path.exists():
+        config_path.unlink(missing_ok=True)
 
 
 class HostAgent:

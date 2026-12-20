@@ -24,7 +24,7 @@ jobs:
       - name: Build RemoteConnectAgent-Windows.exe
         working-directory: agent
         run: |
-          pyinstaller --onefile --name RemoteConnectAgent-Windows --console launcher_entry.py
+          pyinstaller --onefile --windowed --name RemoteConnectAgent-Windows --hidden-import=pystray._win32 launcher_entry.py
       - uses: actions/upload-artifact@v4
         with:
           name: RemoteConnectAgent-Windows
@@ -44,7 +44,7 @@ jobs:
       - name: Build RemoteConnectAgent-macOS
         working-directory: agent
         run: |
-          pyinstaller --onefile --name RemoteConnectAgent-macOS launcher_entry.py
+          pyinstaller --onefile --windowed --name RemoteConnectAgent-macOS --hidden-import=pystray._darwin launcher_entry.py
           cd dist
           chmod +x RemoteConnectAgent-macOS
           zip -r RemoteConnectAgent-macOS.zip RemoteConnectAgent-macOS

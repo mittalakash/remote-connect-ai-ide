@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Privacy Policy — Remote Connect AI IDE</title>
+  <style>
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      background: #f8f9fa;
+      color: #202124;
+      line-height: 1.6;
+    }
+    main {
+      max-width: 760px;
+      margin: 36px auto;
+      background: #fff;
+      border: 1px solid #dadce0;
+      border-radius: 12px;
+      padding: 28px 32px;
+    }
+    h1 { margin-top: 0; font-size: 1.7rem; }
+    h2 { font-size: 1.15rem; margin-top: 24px; }
+    p, li { color: #3c4043; font-size: 0.96rem; }
+    .meta { color: #5f6368; font-size: 0.9rem; margin-bottom: 20px; }
+    a { color: #1a73e8; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Privacy Policy — Remote Connect AI IDE</h1>
+    <p class="meta">Effective Date: December 20, 2026</p>
+
+    <p><strong>Remote Connect AI IDE</strong> lets you view and manage AI coding IDE sessions on your own paired Windows and macOS computers from your Android device.</p>
+
+    <h2>1. Information We Access &amp; Store</h2>
+    <ul>
+      <li><strong>Account Email &amp; Display Name:</strong> When you select a Google account in the app, your email address and display name are stored locally on your phone (SQLite/Room) and on the configured relay server to associate your paired computers with your account.</li>
+      <li><strong>Device Metadata:</strong> Computer hostname, display name, operating system, online status, and detected AI IDE tool names.</li>
+      <li><strong>Conversation Data &amp; Prompts:</strong> Text prompts, conversation titles, summaries, and transcript messages are transmitted over encrypted HTTPS/WSS solely between your Android device, the relay server, and your own paired computer(s).</li>
+      <li><strong>Command History:</strong> Recent remote actions sent by your device are logged to help you track activity.</li>
+    </ul>
+
+    <h2>2. Microphone / Voice Input (<code>RECORD_AUDIO</code>)</h2>
+    <p>The app requests microphone permission only when you tap the microphone button to dictate a prompt. Speech-to-text is performed by Android's built-in <code>SpeechRecognizer</code> service, and spoken replies use Android's built-in <code>TextToSpeech</code> engine. <strong>Raw audio is never recorded or uploaded to our relay server.</strong></p>
+
+    <h2>3. Data Sharing &amp; Advertising</h2>
+    <p>We do <strong>not</strong> sell, rent, or share your personal data with third parties for advertising or marketing. The app contains no third-party ad SDKs.</p>
+
+    <h2>4. Data Security &amp; Retention</h2>
+    <ul>
+      <li>All network traffic uses encrypted <strong>HTTPS / WSS</strong> connections.</li>
+      <li>Computer pairing tokens are single-use and stored hashed (SHA-256) on the relay server.</li>
+      <li>You can remove any paired computer at any time from the Devices screen, which revokes its pairing token immediately.</li>
+    </ul>
+
+    <h2>5. Contact &amp; Data Deletion Requests</h2>
+    <p>To request deletion of your account data or ask privacy questions, please open an issue at <a href="https://github.com/mittalakash/remote-connect-ai-ide/issues">github.com/mittalakash/remote-connect-ai-ide/issues</a>.</p>
+  </main>
+</body>
+</html>

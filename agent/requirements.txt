@@ -2,4 +2,6 @@ websockets==14.1
 httpx==0.28.1
 psutil==6.1.1
 python-dotenv==1.0.1
+pystray==0.19.5
+Pillow==11.0.0
 pytest==8.3.4

@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Monitor outline -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M24,32c0,-3.3 2.7,-6 6,-6h48c3.3,0 6,2.7 6,6v30c0,3.3 -2.7,6 -6,6H30c-3.3,0 -6,-2.7 -6,-6zM30,32v30h48V32H30z" />
+    <!-- Stand -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M48,70h12v6H48zM38,76h32v5H38z" />
+    <!-- Connection signal arcs / dot -->
+    <path
+        android:fillColor="#34A853"
+        android:pathData="M54,47m-5,0a5,5 0,1 1,10 0a5,5 0,1 1,-10 0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M41,47l6,-6v4h-6v4h6v4l-6,-6z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M67,47l-6,-6v4h6v4h-6v4l6,-6z" />
+</vector>

@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import getpass
+import json
 import os
 import platform
 import socket
+import sys
 import threading
 import tkinter as tk
 from pathlib import Path
@@ -29,6 +31,46 @@ def default_user_config_path() -> Path:
     else:
         base = Path(os.getenv("XDG_CONFIG_HOME") or Path.home() / ".config")
     return base / "RemoteConnectAIIDE" / "agent_config.json"
+
+
+def sidecar_manifest_path() -> Path:
+    return Path.home() / ".gemini" / "config" / "sidecars" / "remote-connect-agent" / "sidecar.json"
+
+
+def install_antigravity_sidecar() -> Path:
+    """
+    Creates the official Antigravity sidecar.json manifest pointing to this executable
+    with --sidecar so users only need to toggle it ON inside Antigravity -> Automations.
+    Never touches ~/.gemini/config/config.json.
+    """
+    target = sidecar_manifest_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if getattr(sys, "frozen", False):
+        cmd = str(Path(sys.executable).resolve())
+        args = ["--sidecar"]
+        env_block: dict[str, str] = {}
+    else:
+        cmd = str(Path(sys.executable).resolve())
+        args = ["-m", "agent.gui_app", "--sidecar"]
+        env_block = {"PYTHONPATH": str(Path(__file__).resolve().parents[1])}
+
+    manifest: dict[str, Any] = {
+        "display_name": "Remote Connect AI IDE Agent",
+        "description": "Connects this computer's live Antigravity conversations to the Remote Connect AI IDE Android app.",
+        "command": cmd,
+        "args": args,
+        "restart_policy": "always",
+    }
+    if env_block:
+        manifest["env"] = env_block
+    target.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+    return target
+
+
+def remove_antigravity_sidecar() -> None:
+    target = sidecar_manifest_path()
+    if target.exists():
+        target.unlink(missing_ok=True)
 
 
 def _create_tray_icon_image():
@@ -87,7 +129,7 @@ class AgentDesktopApp:
 
         self.root = tk.Tk()
         self.root.title("Remote Connect AI IDE")
-        self.root.geometry("430x420")
+        self.root.geometry("430x450")
         self.root.resizable(False, False)
         self.root.configure(bg="#F8F9FA")
         # Clicking X hides to system tray so the agent keeps running in the background
@@ -104,6 +146,11 @@ class AgentDesktopApp:
         if self.config_path.exists():
             try:
                 self.config = load_config(self.config_path)
+                # Ensure Antigravity sidecar manifest stays registered automatically
+                try:
+                    install_antigravity_sidecar()
+                except Exception:  # noqa: BLE001
+                    pass
                 self.runner.start(self.config)
             except Exception:  # noqa: BLE001
                 self.config = None
@@ -115,7 +162,6 @@ class AgentDesktopApp:
     def _render(self) -> None:
         self._clear_container()
 
-        # Header
         header = tk.Frame(self._container, bg="#F8F9FA")
         header.pack(fill=tk.X, pady=(0, 12))
         tk.Label(
@@ -209,9 +255,20 @@ class AgentDesktopApp:
                         config_path=self.config_path,
                     )
                 )
+                sidecar_note = ""
+                try:
+                    install_antigravity_sidecar()
+                    sidecar_note = (
+                        "\n\nAntigravity live mode configured automatically!\n"
+                        "Open Antigravity -> Automations -> toggle 'Remote Connect AI IDE Agent' ON."
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
                 self.config = cfg
                 self.runner.start(cfg)
                 self._render()
+                if sidecar_note:
+                    messagebox.showinfo("Computer Paired!", f"Paired as '{name}'.{sidecar_note}", parent=self.root)
             except Exception as exc:  # noqa: BLE001
                 messagebox.showerror("Pairing failed", str(exc), parent=self.root)
 
@@ -233,10 +290,11 @@ class AgentDesktopApp:
     def _render_status_card(self, card: tk.Frame, cfg: dict[str, Any]) -> None:
         tools = ", ".join(t.title() for t in detect_running_tools()) or "None detected"
         code_display = cfg.get("pairingCode") or "Paired (code not saved)"
+        sidecar_ready = sidecar_manifest_path().exists()
 
         def _info_row(label: str, value: str, mono: bool = False) -> None:
             row = tk.Frame(card, bg="#FFFFFF")
-            row.pack(fill=tk.X, pady=4)
+            row.pack(fill=tk.X, pady=3)
             tk.Label(row, text=label, font=("Segoe UI", 9), fg="#5F6368", bg="#FFFFFF", width=13, anchor="w").pack(side=tk.LEFT)
             tk.Label(
                 row,
@@ -251,11 +309,23 @@ class AgentDesktopApp:
         _info_row("Computer", str(cfg.get("displayName", "")))
         _info_row("Pairing code", code_display, mono=True)
         _info_row("Device ID", str(cfg.get("deviceId", "")), mono=True)
-        _info_row("Mode", str(cfg.get("mode", "mock")).upper())
         _info_row("Detected IDEs", tools)
+        _info_row("Live Sidecar", "Installed (enable in Automations)" if sidecar_ready else "Not installed")
+
+        tk.Label(
+            card,
+            text="For live Antigravity chats: open Antigravity -> Automations -> toggle 'Remote Connect AI IDE Agent' ON.",
+            font=("Segoe UI", 8),
+            fg="#188038",
+            bg="#E6F4EA",
+            wraplength=340,
+            justify="left",
+            padx=8,
+            pady=6,
+        ).pack(fill=tk.X, pady=(10, 0))
 
         btn_row = tk.Frame(card, bg="#FFFFFF")
-        btn_row.pack(fill=tk.X, pady=(18, 0))
+        btn_row.pack(fill=tk.X, pady=(14, 0))
 
         tk.Button(
             btn_row,
@@ -296,6 +366,7 @@ class AgentDesktopApp:
         server_url = str(self.config.get("serverUrl") or DEFAULT_RELAY_URL)
         device_id = str(self.config.get("deviceId") or "")
         self.runner.stop()
+        remove_antigravity_sidecar()
         asyncio.run(unpair_with_relay(server_url, device_id, self.config_path))
         self.config = None
         self._render()
@@ -346,7 +417,24 @@ class AgentDesktopApp:
         self.root.mainloop()
 
 
+def _run_sidecar_headless() -> None:
+    """Headless live mode invoked automatically by Antigravity Automations."""
+    config_path = default_user_config_path()
+    if not config_path.exists():
+        sys.exit(0)
+    cfg = load_config(config_path)
+    cfg["mode"] = "live"
+    agent = HostAgent(cfg, heartbeat_seconds=60.0)
+    try:
+        asyncio.run(agent.run_forever())
+    except KeyboardInterrupt:
+        pass
+
+
 def main() -> None:
+    if "--sidecar" in sys.argv:
+        _run_sidecar_headless()
+        return
     AgentDesktopApp().run()
 
 
